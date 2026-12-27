@@ -17,3 +17,22 @@ example_images/
 Research_Files/
 Research_Results/
 Research_Findings.md
+
+# Portable India workspace
+/dist-*/
+/.venv/
+/outputs/
+**/__pycache__/
+*.log
+*.err
+*.sqlite*
+*.db
+*.duckdb*
+*.parquet
+!backend/hyperliquid-market-depth-analyzer/crates/fixtures/synthetic-eq-v1.parquet
+/backend/**/target/
+/backend/phase1-raw/
+/backend/phase1-capture/
+/backend/**/.next/
+/backend/**/.env*
+/backend/**/data/

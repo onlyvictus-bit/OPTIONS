@@ -1,0 +1,11 @@
+.wrap {width:min(1100px,96vw); margin:32px auto; padding:24px; background:var(--panel); border:1px solid var(--border); border-radius:16px; line-height:1.65}
+.wrap h1 {font-size:2rem;margin:8px 0 18px}
+.wrap h2,.wrap h3,.wrap p {margin:16px 0}
+.wrap input,.wrap button {padding:8px 12px;margin:8px; background:var(--elevated); border-radius:6px}
+.wrap input[type=range]{width:96%;accent-color:var(--accent)}
+.grid {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));overflow:auto}
+.grid table {text-align:right;font-family:var(--mono)}
+.grid th,.grid td{padding:6px 8px;border-bottom:1px solid var(--border)}
+.grid table:first-child {color:var(--bid)}
+.grid table:last-child {color:var(--ask)}
+.wrap button,.wrap label,.wrap input::file-selector-button {color:var(--accent);cursor:pointer}

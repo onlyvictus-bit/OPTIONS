@@ -1,3 +1,8 @@
+# OPTIONS - India quick start
+
+This tree includes LiquidityMapperFast, the offline Dhan backend and DepthLens.
+See [Windows setup and testing](INDIA.md) first. The upstream commands below can contact public crypto feeds. Use India.ps1 for synthetic replay.
+
 <p align="center">
   <a href="https://liquiditymapper.com/">
     <img src="docs/images/readme/header-banner.svg" alt="LiquidityMapperFast — Live Multi-Venue Crypto Liquidity Heatmap, Order Book, and Order-Flow Workbench" width="100%" />
