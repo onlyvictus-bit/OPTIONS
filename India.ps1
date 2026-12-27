@@ -7,8 +7,7 @@ $env:NEXT_TELEMETRY_DISABLED = '1'
 $py = Join-Path $PSScriptRoot '.venv/Scripts/python.exe'
 $lens = Join-Path $PSScriptRoot 'backend/hyperliquid-market-depth-analyzer'
 function Invoke-IndiaStep {
-    param([string]$Exe)
-    $Arguments = $args
+    $Exe, $Arguments = $args
     & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Step failed ($LASTEXITCODE) $Exe $Arguments" }
 }
@@ -37,6 +36,7 @@ if ($Task -eq 'verify') {
     Invoke-IndiaStep $py -B "$lens/verify_dhan.py" "$lens/crates/fixtures/synthetic-eq-v1.parquet"
 }
 if ($Task -eq 'test') {
+    Invoke-IndiaStep $py -B backend/test_orb20.py
     Invoke-IndiaStep $py -B -m unittest discover -s backend -p 'test_*.py'
     Invoke-IndiaStep cargo test --locked --offline --manifest-path backend/phase2/Cargo.toml
     Invoke-IndiaStep cargo test --locked --offline --manifest-path "$lens/Cargo.toml" --target-dir "$lens/target/dhan" -p analytics

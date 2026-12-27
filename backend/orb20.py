@@ -256,7 +256,14 @@ async def stream(ws:WebSocket):
                 state['history']=[[r['map']['data']['last_trade_ms'],r['map']['data']['ltp']] for r in buf.frames]
             sent=time.monotonic()
             await asyncio.wait_for(ws.send_json(state),2);seen=key
-        await asyncio.sleep(.2)
+        # Wake on close even when the displayed book has not changed.
+        try:
+            message=await asyncio.wait_for(ws.receive(),.2)
+        except asyncio.TimeoutError:
+            continue
+        if message['type']=='websocket.disconnect':return
+        await ws.close(code=1008)
+        return
  except Exception:return
 app.get('/recorded-depth')(recorded_depth)
 def recording_id(rows):

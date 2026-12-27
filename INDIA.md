@@ -1,6 +1,6 @@
 # India terminal for Windows x64
 
-Extract the entire repository in a fresh short path such as C:\dev\OPTIONS. Use PowerShell in the extracted root. Install Python 3.14 x64 (python on PATH), Node 24 with npm, Rust 1.95 stable MSVC with Cargo, Visual Studio 2022 C++ Build Tools and a Windows SDK. For the optional separate research dashboard also install pnpm 10.6.3. Setup downloads packages and a Playwright Chromium browser. npm ci replaces the local node_modules. No keys or databases needed.
+Extract the entire repository in a fresh short path such as C:\dev\OPTIONS. Use PowerShell in the extracted root. Install Python 3.14 x64 (python on PATH), Node 24 with npm, Rust 1.95 stable MSVC with Cargo, Visual Studio 2022 C++ Build Tools and a Windows SDK. For the optional separate research dashboard also install pnpm (tested with 9.15.4, upstream specifies 10.6.3). Setup downloads packages and a Playwright Chromium browser. npm ci replaces the local node_modules. No keys or databases needed.
 
     .\India.ps1 setup
     .\India.ps1 verify

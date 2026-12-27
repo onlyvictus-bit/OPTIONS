@@ -4,9 +4,15 @@ import json,datetime as dt
 from fastapi.testclient import TestClient
 import orb20
 def sample(inst,d,n):
- p=W.parent/'outputs/Samples'/f'{inst}-{d}'/'frames.jsonl'
- a=json.loads(p.read_text().splitlines()[n])['map']['data']
- i=a['instrument'];now=a['timestamp']
+ # Generate the book from ticks, without any external recording or sample folder.
+ eq=inst=='EQ'
+ i=dict(symbol='SYNTHETIC',security_id='999999' if eq else '900002',
+        exchange_segment='NSE_EQ' if eq else 'NSE_FNO',tick_size=.05,lot_size=1 if eq else 50,
+        instrument_type='equity' if eq else 'future',expiry=None if eq else '2026-01-27')
+ now=1766547900000+n*1000
+ def levels(ask):
+    return [dict(price=(10010+((j+1) if ask else -j)*5)/100,quantity=(150+n+j)*(1 if eq else 50),orders=3) for j in range(d)]
+ a=dict(depth=dict(buy=levels(False),sell=levels(True)),volume=100+n,ltp=100.1)
  b=dict(security_id=i['security_id'],exchange_segment=1 if inst=='EQ' else 2,received_at_ms=now,level=d,bids=a['depth']['buy'],asks=a['depth']['sell'])
  t=dict(volume=a['volume'],price=a['ltp'],time=now//1000,received_at_ms=now)
  return {'status':dict(instrument=i,connected=True,trading_enabled=False,market_session=dict(known=True,open=True,day='2025-12-24'),masked_id='SENSITIVE_TEST_ONLY'),'feed':dict(state='CONNECTED',security_id=i['security_id'],exchange_segment=i['exchange_segment'],symbol=i['symbol'],ticks=[t],depth_level=d,depth_state='RECEIVED',stream_id='example',cursor=n,book=b)}
