@@ -1,5 +1,7 @@
 # OPTIONS - India quick start
 
+[File index](FILEINDEX.md) · [Finished and remaining work](FINISHED-AND-REMAINING.md) · [Integration plan](docs/fable/PLAN.md) · [Windows setup](INDIA.md)
+
 This tree includes LiquidityMapperFast, the offline Dhan backend and DepthLens.
 See [Windows setup and testing](INDIA.md) first. The upstream commands below can contact public crypto feeds. Use India.ps1 for synthetic replay.
 
