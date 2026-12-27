@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Dhan · Depth replay</title>
+<style>
+*{box-sizing:border-box}body{color:#e1e9fa;background:#09121e;margin:auto;padding:4vw;max-width:1420px;font:15px system-ui}small,p,time{color:#9baec9}h1{font-size:clamp(24px,3vw,40px);margin:8px 0}strong,button{color:#79dfc4}label,button{cursor:pointer}button,input{background:#14263b;padding:10px;border:1px solid #344d6e;border-radius:6px}input[type=range]{width:100%;accent-color:#6edac8;padding:0}section{background:#101d2d;border:1px solid #23364e;padding:18px;border-radius:13px;min-width:0}h2{font-size:17px;margin:0 0 14px}.panes{display:grid;grid-template-columns:1.8fr 1fr;gap:14px}.scroll{max-height:425px;overflow:auto}canvas{width:100%;height:385px}table{border-collapse:collapse;width:100%;text-align:right;font:14px monospace}th,td{padding:7px}th{position:sticky;top:0;background:#17283d}td:nth-child(-n+2){color:#77e0c3}td:nth-child(n+3){color:#ff98a0}#metrics{font:16px monospace;margin:18px 0;line-height:1.7}#status{padding:13px 0;font-weight:600}#status.error{color:#ff98a0}@media(max-width:860px){.panes{grid-template-columns:1fr}}
+</style></head><body>
+<strong>DHAN &nbsp; / &nbsp; OFFLINE REPLAY</strong>
+<h1>Indian market depth</h1>
+<p>Open a local frames.jsonl file from the Dhan bridge. Prices in INR · Displayed quantities only · No network connection</p>
+<label>Snapshots <input type="file" id="file" accept=".jsonl,.ndjson"></label>
+<button id="play" disabled>Play</button>
+<div id="status" role="status">Waiting for a file</div>
+<div id="panel" hidden>
+<input id="cursor" type="range" min="0" value="0" aria-label="Snapshot number">
+<div id="metrics"></div>
+<div class="panes"><section><h2>LiquidityMapperFast · Depth heatmap</h2>
+<canvas width="1120" height="620" aria-label="Depth by price and snapshot"></canvas>
+<p>Up to 180 observations ending at the selection. Each column represents one snapshot. Brighter, warmer cells show more quantity. White and pink dots mark best bid and ask.</p></section>
+<section><h2>Order Flow Screener · Order book</h2><div class="scroll">
+<table><thead><tr><th>Bid qty</th><th>Bid ₹</th><th>Ask ₹</th><th>Ask qty</th></tr></thead><tbody></tbody></table></div>
+<p>Imbalance measures visible bid quantity minus ask quantity divided by their sum. It does not measure executed trades.</p></section></div></div>
+<script>/*BUNDLE*/</script></body></html>

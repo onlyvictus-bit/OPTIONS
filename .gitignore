@@ -1,0 +1,19 @@
+node_modules/
+dist/
+dist-india/
+data/*.sqlite*
+data/runtime/
+.env
+.env.*
+!.env.example
+*.local
+build/
+.tmp/
+
+# Screenshots for visual checks stay on this machine
+example_images/
+
+# Research (scripts, outputs, write-ups) stays out of git: AGENTS.md says where it goes
+Research_Files/
+Research_Results/
+Research_Findings.md

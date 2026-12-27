@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>LiquidityMapperFast</title>
+  <meta name="description" content="A live liquidity heatmap, order-book ladder and footprint for BTC and about 150 other coins across the largest exchanges. Free, no sign-up, open source.">
+  <meta name="theme-color" content="#ffffff">
+  <!-- Paint the saved theme's background before stylesheets and modules arrive so reloads on dark themes do not flash white, and opt into cross-document View Transitions. -->
+  <style>@view-transition{navigation:auto}html,body{margin:0;background:var(--bg,#fff)}html[data-theme="dark"]{color-scheme:dark}@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:.001ms!important}}</style>
+  <script>(function(){try{var s=JSON.parse(localStorage.getItem('hlm-boot-surface')||'null'),h=/^#[0-9a-f]{6}$/i;if(!s||typeof s!=='object')return;var r=document.documentElement;if(typeof s.bg==='string'&&h.test(s.bg))r.style.setProperty('--bg',s.bg);if(typeof s.dark==='boolean')r.dataset.theme=s.dark?'dark':'light';if(typeof s.color==='string'&&h.test(s.color)){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',s.color)}}catch(_){}})();</script>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <!-- Chrome says once, early, that the page can be installed (measured 2026-12-07: 0.6 s after the load, the page built at 1.4 s), so it is caught
+       here, before the page's own code arrives; src/app/install.ts takes it. Without this the Install button never showed on a fast phone. -->
+  <script>addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__lmfInstall = e; }); addEventListener('appinstalled', function () { window.__lmfInstall = null; });</script>
+  <!-- For AI assistants and agents: the script language and what the page is (generated: npm run reference). -->
+  <link rel="alternate" type="text/markdown" href="/script-reference.md" title="Script language reference">
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+  <!-- Chrome's WebMCP origin trial for this origin (src/app/agent/: tools an agent in the browser may call), registered on the Chrome Origin
+       Trials console on 2026-10-27; it ends with Chrome 162, by 2027-03-29 at the latest. The token is public: it only switches the trial on here. -->
+  <meta http-equiv="origin-trial" content="AnUyPbgbRFlFrS9lFb6DSz8XLyU6XdPHQzD6I8oSuagK2qK/hjuun5WnT/aa8xNHhdUPsV58EHup/wszvwW48Q4AAABmeyJvcmlnaW4iOiJodHRwczovL2xpcXVpZGl0eW1hcHBlci5jb206NDQzIiwiZmVhdHVyZSI6IldlYk1DUCIsImV4cGlyeSI6MTgwNjM2NDgwMCwiaXNTdWJkb21haW4iOnRydWV9">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="LiquidityMapper">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="./boot.ts"></script>
+</body>
+</html>

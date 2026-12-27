@@ -1,0 +1,86 @@
+# Publishes the page to Cloudflare Pages (liquiditymapper.com). The page needs no server: it reads the exchanges' public feeds from the
+# visitor's browser. Until 2026-11-21 it also published the old address's page to GitHub Pages (liquiditymapperfast.github.io); the
+# repository's move to Karlheinzniebuhr ended that address.
+name: Pages
+
+on:
+  push:
+    branches: [master]
+  # Once a day the coin list is rebuilt from the markets' lists and the site published again with it (GitHub stops a schedule after
+  # 60 days without a push to the repository; a push or a manual run starts it again).
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Which commit was published last (scripts/news-check.mts).
+  actions: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history, for the commits since the last publication.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # A change of the page is published with its entry in What's new, or with a commit that says there is nothing to notice: the log names
+      # what is missing and what to push. The daily run and a run by hand are not held up.
+      - if: github.event_name == 'push'
+        run: npm run build:tools && node build/tools/scripts/news-check.mjs --published
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      # Typechecks the four projects (including the standalone library config), then builds the page with relative URLs (it works under /<repository>/) and no source maps.
+      - run: npm run build:site
+        env:
+          HLM_SOURCEMAP: 'off'
+      # Smoke-test standalone library declaration emit and Node ESM import.
+      - run: npm run build:lib && node --input-type=module -e "await Promise.all([import('./build/lib/shared/index.js'), import('./build/lib/app/script/lang/index.js')])"
+      # The coin list (src/shared/coins.ts): a market whose list cannot be read from here (some exchanges refuse US addresses, where the
+      # runners are) keeps its listings from the list the site has now; the copy in the repository stands in if that cannot be read.
+      # A failure here never stops the deploy: the copy built into dist stays.
+      - run: npm run build:tools && node build/tools/scripts/coins.mjs --previous https://liquiditymapper.com/coins.json --fallback src/app/public/coins.json --out dist/coins.json
+        continue-on-error: true
+      # The site, for Cloudflare.
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          name: site
+          path: dist
+
+  # The built files on Cloudflare Pages (project liquiditymapper, served at liquiditymapper.com). It runs only where the repository has
+  # the CLOUDFLARE_API_TOKEN secret (a token allowed "Cloudflare Pages: Edit" on one account) and the CLOUDFLARE_ACCOUNT_ID secret: such a
+  # token cannot read the account memberships wrangler would otherwise ask for. The first run creates the project with master as its
+  # production branch, so every deploy from here lands in production.
+  cloudflare:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+    steps:
+      - if: env.HAS_TOKEN != 'true'
+        run: echo "::notice::Cloudflare Pages skipped (needs both secrets, CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID)"
+      - if: env.HAS_TOKEN == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: site
+      - if: env.HAS_TOKEN == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          mkdir site && tar -xf artifact.tar -C site
+          projects=$(npx --yes wrangler@4.14.0 pages project list)
+          if ! grep -qE '(^|[^a-z0-9-])liquiditymapper([^a-z0-9-]|$)' <<<"$projects"; then
+            npx --yes wrangler@4.14.0 pages project create liquiditymapper --production-branch master
+          fi
+          npx --yes wrangler@4.14.0 pages deploy site --project-name liquiditymapper --branch master --commit-hash "$GITHUB_SHA" --commit-dirty=true
