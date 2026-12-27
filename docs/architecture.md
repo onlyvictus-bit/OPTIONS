@@ -4,6 +4,51 @@ LiquidityMapperFast ships as a static web app with an optional local Node.js rec
 licence so other tools can reuse the core pieces without pulling in the full page. The three TypeScript runtime modules have zero npm
 or Node runtime dependencies; the optional Rust/WASM kernel crate uses `wasm-bindgen` to export flat typed-array functions.
 
+## India offline architecture
+
+This section describes the local OPTIONS build through Phase 3.4. The upstream modules below remain available. [Tested behavior and deferred gates](../FINISHED-AND-REMAINING.md) · [Design decisions](fable/PLAN.md) · [Windows replay commands](../INDIA.md)
+
+```text
+Generated Indian depth packets + dated master + session calendar
+    → Slot checks each connection envelope before routing by instrument
+    → Per-instrument preview validates identity, clocks and native size
+    → Rust book validation + DepthLens microprice + independent comparison
+    ├─ In-memory replay ring → legacy binary or lazy typed columns
+    ├─ Existing archive → saved replay and supporting chart metadata
+    └─ Optional fixture export → verified Parquet readback → typed saved replay
+            ↓
+    Browser feed worker → original LiquidityMapperFast chart
+    Typed routes run the subscription supervisor before transfer
+```
+
+### Boundaries and source ownership
+
+| Boundary | Implementation | What must survive |
+|---|---|---|
+| Metadata | [Dated master](../backend/phase1_master.py), [session and slot](../backend/phase23_adapter.py), [subscription limits](../backend/phase23_slots.py) | Segment, native ID, revision, strike, expiry, right, tick, lot and calendar. Never infer physical units from lot size. |
+| Admission | [Contract binding](../backend/phase3_contract.py), [preview](../backend/phase2_preview.py) | Exact price ticks, native unsigned 32-bit quantities, populated rows only, receipt precision, elapsed clock, epoch, source counter and collector ordinal. |
+| Book and analytics | [Rust state](../backend/phase2/crates/of-core/src/contract.rs), [projection](../backend/phase2/crates/of-core/src/lib.rs), [DepthLens](../backend/hyperliquid-market-depth-analyzer/crates/analytics/src/lib.rs) | Validate atomic book edits. Compare the projected microprice to the best bid/ask calculation. The research dashboard stays separate. |
+| Storage | [Archive](../backend/phase24_store.py), [typed export and import](../backend/phase3_store.py), [Rust validation](../backend/phase2/crates/of-core/examples/phase3.rs) | Default up to 20 levels per side. Saving 200 requires explicit selection. The separate typed format stores instruments, extensions, events and levels. Pin its manifest and sequence policy independently. |
+| Transport | [Server](../backend/phase26_server.py), [backpressure and ACKs](../backend/phase25_transport.py) | Charge the unsent backlog, encode typed messages on demand and bound each cache. Preserve receipt time, source sequence, archive ordinal, book index and wire part independently. |
+| Worker and UI | [Decoder](../src/shared/phase26.ts), [supervisor](../backend/phase2/phase3-adapters.ts), [feed worker](../src/app/browser/phase26-feed.ts), [chart source](../src/app/dhan-source.ts) | Validate typed columns and subscription capability before transfer. Preserve the original chart, indicators, controls and drawing tools. |
+
+### Loopback replay routes
+
+| WebSocket path | Payload and scope |
+|---|---|
+| `/api/v3/ws` | Existing binary memory replay. Remains available without typed export. |
+| `/api/v3/ws/columns` | Typed memory stream, tested with 200 levels per side. |
+| `/api/v3/ws/saved` | Existing saved archive, tested with the shared top 20. |
+| `/api/v3/ws/bundle` | Opt-in restored Parquet rows. The fixture uses `--bundle`, `/api/v3/bundle-meta` and the original synthetic archive for chart seeding. |
+
+The [three-route test](../backend/phase3_check.py) compares typed memory, existing saved and typed saved. The [legacy regression](../backend/phase26_check.py) tests the original binary route. The supervisor runs on typed replay subscriptions. The offline checks do not qualify live reconnects, a general historical file browser or simultaneous independent charts.
+
+### Ordering and recovery
+
+The [ordered validator](../backend/phase3_store.py) separates connection, instrument and channel counters from replay position. One connection can carry several instruments. An instrument-specific view can skip another security's envelope. A complete capture must account for interior holes. Declare filtered coverage explicitly and retain the policy with the manifest. Unknown counters stay unknown.
+
+Within a declared missing range, recovery requires a new counter domain, a matching open gap, newer epoch, valid baseline and closure. Continuing the original domain requires the next sequence after the missing range. The recorded gap stays visible. Reject conflicting confirmed trades, retain anonymous trades and keep estimates separate. The temporary duplicate index and validation spool require scratch space. Streaming verification avoids allocating the full result list.
+
 ## Layers
 
 | Layer | Entry point | Runtime | What it does |

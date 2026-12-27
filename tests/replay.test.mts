@@ -51,3 +51,16 @@ test('a page always opens live: a saved replay is never restored', () => {
   try { const s = initialState(); assert.equal(s.replay, null); assert.equal(s.timeframe, '5m'); }
   finally { g.window = had; }
 });
+
+test('paused seek preserves the exact book time even when clock reads differ', () => {
+  let perf = 0;
+  useClocks(() => perf += .25, () => T + 1);
+  startReplay(T, 1, true);
+  assert.equal(pageNow(), T);
+  perf += 500;
+  assert.equal(pageNow(), T);
+  playReplay();
+  assert.equal(pageNow(), T + .25);
+  stopReplay();
+  useClocks(() => performance.now(), () => Date.now());
+});

@@ -98,6 +98,10 @@ def parity(root,build=build):
     for a,b,proj in zip(live['frames'],saved['frames'],p.projections):
         x,y=a['map']['data'],b['map']['data']
         assert x['ingest_ts_ns']==y['ingest_ts_ns']==str(proj['received_ns'])
+        assert (x['seq_no'],x['epoch'],x['subindex'])==(y['seq_no'],y['epoch'],y['subindex'])
+        assert x['seq_no']==proj['ordinal']
+        assert x.get('wire_subindex',x['subindex'])==proj['subindex']
+        assert y['source_seq'] is None or y['source_seq']==x['source_seq']
         assert y['projection']=='top_n_v1' and y['input_level']==200 and y['level']==20
         assert proj['qty_unit']=='unknown' and proj['sequence_scope']=='unknown'
         for label,side_name in [('buy','bid'),('sell','ask')]:

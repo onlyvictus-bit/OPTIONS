@@ -402,7 +402,8 @@ scope.onmessage = event => {
   const binary:unknown=event.data;
   if(acknowledge){acknowledge(binary);return;}
   if(!engine && binary && typeof binary==='object' && 'binaryReplay' in binary && 'saved' in binary){
-    acknowledge=offlineFeed(binary.binaryReplay,binary.saved);
+    const transport='transport' in binary&&binary.transport==='bundle'?'bundle':'columns' in binary&&binary.columns===true?'columns':false;
+    acknowledge=offlineFeed(binary.binaryReplay,binary.saved,transport);
     return;
   }
   const message = event.data;

@@ -62,6 +62,8 @@ export interface LiveHandlers {
    * answered meanwhile from the newest recordings alone, and are asked for whole again too.
    */
   onHistory?(columnsEarly?: boolean): void;
+  /** Ordered depth-only replay advanced. Previously settled columns remain valid. */
+  onReplayTail?(): void;
   /**
    * Hours of the recorded history came in after `onHistory`, over [from, to) (the browser goes on reading behind the page what had not come by
    * then): what was asked about that stretch is asked for again, and drawn as held until the answer comes.

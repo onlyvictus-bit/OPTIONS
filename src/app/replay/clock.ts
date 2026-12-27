@@ -29,7 +29,7 @@ export function pageNow(): number {
   return Math.min(t, real());
 }
 
-export function startReplay(from: number, speed: ReplaySpeed = 10): void { clock = { from, at: from, speed, playing: true, startedPerf: perf() }; }
+export function startReplay(from: number, speed: ReplaySpeed = 10, paused = false): void { clock = { from, at: from, speed, playing: !paused, startedPerf: perf() }; }
 export function pauseReplay(): void { if (clock?.playing) { clock.at = pageNow(); clock.playing = false; } }
 export function playReplay(): void { if (clock && !clock.playing) { clock.startedPerf = perf(); clock.playing = true; } }
 /** A new speed from where the replay is now (the moment shown does not jump). */

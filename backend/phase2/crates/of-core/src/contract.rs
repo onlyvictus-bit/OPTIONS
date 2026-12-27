@@ -3,7 +3,7 @@ use crate::Result;
 use serde::{Deserialize, Serialize};
 macro_rules! words {
  ($name:ident:$($word:ident),+) => {
- #[derive(Clone,Copy,Debug,Eq,PartialEq,Serialize,Deserialize)]
+ #[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd,Serialize,Deserialize)]
  #[serde(rename_all="snake_case")]
  pub enum $name { $( $word ),+ }
  };
@@ -42,9 +42,34 @@ pub struct Instrument {
     pub expiry_ns: Option<i64>,
 }
 impl Instrument {
+    /// Reject an incomplete master row before it is used to convert a book.
+    /// A source can legitimately have an unknown quantity *unit*.  That state
+    /// is retained, but it may not be converted into another unit.
+    pub fn validate(&self) -> Result<()> {
+        if self.key.trim().is_empty()
+            || self.venue.trim().is_empty()
+            || self.segment.trim().is_empty()
+            || self.native_id.trim().is_empty()
+            || self.revision == 0
+            || self.currency.trim().is_empty()
+            || self.tick_num == 0
+            || self.tick_den == 0
+            || self.qty_num == 0
+            || self.qty_den == 0
+            || self.lot_quanta == 0
+            || self.multiplier_num == 0
+            || self.multiplier_den == 0
+            || self.session_calendar.trim().is_empty()
+        {
+            return Err("invalid instrument");
+        }
+        Ok(())
+    }
     /// Convert raw size only when the source confirms the wire unit.
     /// qty_num / qty_den describe quanta per *single unit*, not the lot multiplier.
     pub fn quanta(&self, qty: u64) -> Result<u64> {
+        self.validate()?;
+        if self.valuation != Valuation::Linear || qty == 0 {return Err("unsupported conversion");}
         if self
             .unit_source
             .as_ref()
@@ -70,6 +95,7 @@ impl Instrument {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Level {
     pub side: Side,
     pub px_ticks: i64,
@@ -77,6 +103,7 @@ pub struct Level {
     pub orders: Option<u32>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Order {
     pub side: Side,
     pub px_ticks: i64,
@@ -85,6 +112,7 @@ pub struct Order {
     pub priority: Option<u64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Session {
     pub trading_date: String,
     pub utc_date: String,
@@ -94,6 +122,7 @@ pub struct Session {
     pub initial_balance: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Header {
     pub version: u16,
     pub run: String,
@@ -119,24 +148,25 @@ pub struct Header {
     pub watermark_ns: Option<i64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "model")]
+#[serde(tag = "model", deny_unknown_fields)]
 pub enum BookRows {
     MBP { rows: Vec<Level> },
     MBO { rows: Vec<Order> },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Edit<T> {
     pub op: Change,
     pub row: T,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "model")]
+#[serde(tag = "model", deny_unknown_fields)]
 pub enum Changes {
     MBP { rows: Vec<Edit<Level>> },
     MBO { rows: Vec<Edit<Order>> },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Body {
     Snapshot {
         source_depth: u32,
@@ -169,6 +199,7 @@ pub enum Body {
     },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Event {
     pub header: Header,
     pub body: Body,
@@ -194,9 +225,10 @@ impl Event {
             return Err("invalid metadata");
         }
         match (h.first_seq, h.last_seq) {
-            (None, None) => (),
+            (None, None) if matches!(h.sequence_scope, SequenceScope::None | SequenceScope::Unknown) => (),
             (Some(a), Some(b))
                 if a <= b
+
                     && !matches!(
                         h.sequence_scope,
                         SequenceScope::None | SequenceScope::Unknown
@@ -270,7 +302,9 @@ impl Event {
                             })
                     }
                 };
-                if h.channel != Channel::Book || *base_seq == 0 || *base_seq >= h.ordinal || !valid
+                // base_seq is native sequence space.  It need not be related
+                // to the collector's globally increasing ordinal.
+                if h.channel != Channel::Book || h.first_seq.is_some_and(|first| first <= *base_seq) || !valid
                 {
                     return Err("delta base or edit");
                 }
@@ -291,29 +325,30 @@ impl Event {
                 match book {
                     BookRows::MBP { rows } => {
                         let (mut bid, mut ask) = (None, None);
-                        let mut nb = 0;
+                        let (mut bids, mut asks) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+                        let (mut nb, mut na) = (0, 0);
                         for r in rows {
                             if r.px_ticks <= 0 || r.qty == 0 {
                                 return Err("level");
                             }
                             if r.side == Side::Bid {
-                                if ask.is_some() || bid.is_some_and(|p| r.px_ticks >= p) {
+                                if ask.is_some() || bid.is_some_and(|p| r.px_ticks >= p) || !bids.insert(r.px_ticks) {
                                     return Err("bid");
                                 }
                                 bid = Some(r.px_ticks);
                                 nb += 1;
                             } else {
-                                if ask.is_some_and(|p| r.px_ticks <= p)
-                                    || r.px_ticks <= rows[0].px_ticks
-                                {
+                                if ask.is_some_and(|p| r.px_ticks <= p) || !asks.insert(r.px_ticks) {
                                     return Err("ask");
                                 }
                                 ask = Some(r.px_ticks);
+                                na += 1;
                             }
                         }
                         if nb == 0
-                            || ask.is_none()
-                            || nb.max(rows.len() - nb) > *depth_per_side as usize
+                            || na == 0
+                            || bids.last() >= asks.first()
+                            || nb.max(na) > *depth_per_side as usize
                         {
                             return Err("width");
                         }
@@ -347,6 +382,299 @@ impl Event {
                             return Err("order");
                         }
                     }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The validated, advertised book scope for one `(run, instrument, revision,
+/// epoch)` stream.  It has no persistence or provider concerns.  In
+/// particular, a successful `apply` is atomic.  Callers can keep the previous
+/// state after any error and open a gap or seek a new snapshot as appropriate.
+#[derive(Clone, Debug, Default)]
+pub struct BookState {
+    identity: Option<BookIdentity>,
+    source_depth: u32,
+    depth_per_side: u32,
+    truncated: bool,
+    rows: Option<BookStore>,
+    last_ordinal: u64,
+    last_sequence: Option<u64>,
+    elapsed_ns: u64,
+    scope: Option<SequenceScope>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BookIdentity {
+    run: String,
+    instrument: String,
+    revision: u32,
+    epoch: u64,
+}
+
+#[derive(Clone, Debug)]
+enum BookStore {
+    Mbp {
+        bids: std::collections::BTreeMap<i64, Level>,
+        asks: std::collections::BTreeMap<i64, Level>,
+    },
+    Mbo {
+        orders: std::collections::BTreeMap<String, Order>,
+    },
+}
+
+impl BookState {
+    pub fn is_initialized(&self) -> bool {
+        self.rows.is_some()
+    }
+
+    pub fn last_ordinal(&self) -> Option<u64> {
+        (self.last_ordinal != 0).then_some(self.last_ordinal)
+    }
+
+    pub fn depth_per_side(&self) -> Option<u32> {
+        self.rows.as_ref().map(|_| self.depth_per_side)
+    }
+
+    /// A canonical, price-sorted view used by tests and downstream projections.
+    /// MBO orders retain their identity in `orders`; this view is intentionally
+    /// not an aggregate order book.
+    pub fn levels(&self) -> Vec<Level> {
+        match self.rows.as_ref() {
+            Some(BookStore::Mbp { bids, asks }) => bids
+                .values().rev()
+                .chain(asks.values())
+                .cloned()
+                .collect(),
+            Some(BookStore::Mbo { orders }) => orders
+                .values()
+                .map(|order| Level {
+                    side: order.side,
+                    px_ticks: order.px_ticks,
+                    qty: order.qty,
+                    orders: None,
+                })
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    pub fn orders(&self) -> Vec<Order> {
+        match self.rows.as_ref() {
+            Some(BookStore::Mbo { orders }) => orders.values().cloned().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn apply(&mut self, event: &Event) -> Result<()> {
+        self.apply_inner(event, false)
+    }
+
+    /// Only for an ordered projection after the enclosing domain has checked coverage.
+    /// Delta predecessor and book identity are still checked against this book.
+    pub fn apply_projected(&mut self, event: &Event) -> Result<()> {
+        self.apply_inner(event, true)
+    }
+
+    fn apply_inner(&mut self, event: &Event, projected: bool) -> Result<()> {
+        event.validate()?;
+        if event.header.channel != Channel::Book {
+            return Err("not a book event");
+        }
+        let identity = BookIdentity {
+            run: event.header.run.clone(),
+            instrument: event.header.instrument.clone(),
+            revision: event.header.revision,
+            epoch: event.header.epoch,
+        };
+        if let Some(current) = &self.identity {
+            if current != &identity || event.header.ordinal <= self.last_ordinal
+                || event.header.elapsed_ns < self.elapsed_ns
+                || Some(event.header.sequence_scope) != self.scope {
+                return Err("book stream discontinuity");
+            }
+        }
+        // Validate every condition which can reject before replacing or
+        // editing state.  This keeps failed snapshots and deltas atomic.
+        if projected || event.header.sequence_scope == SequenceScope::Connection {
+            if let Some(seq) = self.last_sequence {
+                if event.header.first_seq.is_none_or(|first| first <= seq) {
+                    return Err("non-increasing projected sequence");
+                }
+            }
+        } else {
+            Self::validate_sequence(&event.header, self.last_sequence)?;
+        }
+
+        match &event.body {
+            Body::Snapshot {
+                source_depth,
+                depth_per_side,
+                truncated,
+                book,
+            } => {
+                let next = Self::snapshot_store(book)?;
+                Self::validate_store(&next, *depth_per_side)?;
+                if let Some(previous) = &self.rows {
+                    if std::mem::discriminant(previous) != std::mem::discriminant(&next) {
+                        return Err("book model changed");
+                    }
+                }
+                self.identity = Some(identity);
+                self.source_depth = *source_depth;
+                self.depth_per_side = *depth_per_side;
+                self.truncated = *truncated;
+                self.rows = Some(next);
+            }
+            Body::Delta { base_seq, edits } => {
+                let current = self.rows.as_ref().ok_or("delta needs snapshot")?;
+                let expected = self.last_sequence.unwrap_or(self.last_ordinal);
+                if *base_seq != expected {
+                    return Err("delta predecessor");
+                }
+                let mut next = current.clone();
+                Self::apply_delta(&mut next, edits)?;
+                Self::validate_store(&next, self.depth_per_side)?;
+                self.rows = Some(next);
+            }
+            _ => return Err("not a depth transition"),
+        }
+
+        // A snapshot establishes the next source sequence.  It can have no
+        // source sequence, in which case deltas use the previous ordinal only
+        // for the synthetic contract fixtures.
+        self.elapsed_ns = event.header.elapsed_ns;
+        self.scope = Some(event.header.sequence_scope);
+        self.last_sequence = event.header.last_seq;
+        self.last_ordinal = event.header.ordinal;
+        Ok(())
+    }
+
+    fn validate_sequence(header: &Header, previous: Option<u64>) -> Result<()> {
+        match (previous, header.first_seq, header.last_seq) {
+            (None, None, None) => Ok(()),
+            (None, Some(_), Some(_)) => Ok(()),
+            (Some(previous), Some(first), Some(last))
+                if previous < u64::MAX && first == previous + 1 && last >= first => Ok(()),
+            (Some(_), None, None) => Err("lost source sequence"),
+            _ => Err("sequence discontinuity"),
+        }
+    }
+
+    fn snapshot_store(book: &BookRows) -> Result<BookStore> {
+        match book {
+            BookRows::MBP { rows } => {
+                let mut bids = std::collections::BTreeMap::new();
+                let mut asks = std::collections::BTreeMap::new();
+                for row in rows {
+                    let target = if row.side == Side::Bid { &mut bids } else { &mut asks };
+                    if target.insert(row.px_ticks, row.clone()).is_some() {
+                        return Err("duplicate level");
+                    }
+                }
+                Ok(BookStore::Mbp { bids, asks })
+            }
+            BookRows::MBO { rows } => {
+                let mut orders = std::collections::BTreeMap::new();
+                for row in rows {
+                    if orders.insert(row.order_id.clone(), row.clone()).is_some() {
+                        return Err("duplicate order");
+                    }
+                }
+                Ok(BookStore::Mbo { orders })
+            }
+        }
+    }
+
+    fn apply_delta(store: &mut BookStore, edits: &Changes) -> Result<()> {
+        match (store, edits) {
+            (BookStore::Mbp { bids, asks }, Changes::MBP { rows }) => {
+                for edit in rows {
+                    let levels = if edit.row.side == Side::Bid { &mut *bids } else { &mut *asks };
+                    match edit.op {
+                        Change::Set => {
+                            levels.insert(edit.row.px_ticks, edit.row.clone());
+                        }
+                        Change::Delete => {
+                            if levels.remove(&edit.row.px_ticks).is_none() {
+                                return Err("delete missing level");
+                            }
+                        }
+                        _ => return Err("invalid MBP operation"),
+                    }
+                }
+            }
+            (BookStore::Mbo { orders }, Changes::MBO { rows }) => {
+                for edit in rows {
+                    match edit.op {
+                        Change::Add => {
+                            if orders.contains_key(&edit.row.order_id) {
+                                return Err("add existing order");
+                            }
+                            orders.insert(edit.row.order_id.clone(), edit.row.clone());
+                        }
+                        Change::Replace => {
+                            if !orders.contains_key(&edit.row.order_id) {
+                                return Err("replace missing order");
+                            }
+                            orders.insert(edit.row.order_id.clone(), edit.row.clone());
+                        }
+                        Change::Delete => {
+                            let prior = orders.get(&edit.row.order_id).ok_or("delete missing order")?;
+                            if prior.side != edit.row.side || prior.px_ticks != edit.row.px_ticks {
+                                return Err("delete identity mismatch");
+                            }
+                            orders.remove(&edit.row.order_id);
+                        }
+                        _ => return Err("invalid MBO operation"),
+                    }
+                }
+            }
+            _ => return Err("book model changed"),
+        }
+        Ok(())
+    }
+
+    fn validate_store(store: &BookStore, depth: u32) -> Result<()> {
+        match store {
+            BookStore::Mbp { bids, asks } => {
+                if bids.is_empty()
+                    || asks.is_empty()
+                    || bids.len().max(asks.len()) > depth as usize
+                    || bids.last_key_value().unwrap().0 >= asks.first_key_value().unwrap().0
+                    || bids.values().chain(asks.values()).any(|row| row.px_ticks <= 0 || row.qty == 0)
+                {
+                    return Err("invalid MBP state");
+                }
+            }
+            BookStore::Mbo { orders } => {
+                let mut bid = None;
+                let mut ask = None;
+                let mut bid_prices = std::collections::BTreeSet::new();
+                let mut ask_prices = std::collections::BTreeSet::new();
+                for order in orders.values() {
+                    if order.order_id.is_empty() || order.px_ticks <= 0 || order.qty == 0 {
+                        return Err("invalid MBO state");
+                    }
+                    match order.side {
+                        Side::Bid => {
+                            bid = Some(bid.map_or(order.px_ticks, |p: i64| p.max(order.px_ticks)));
+                            bid_prices.insert(order.px_ticks);
+                        }
+                        Side::Ask => {
+                            ask = Some(ask.map_or(order.px_ticks, |p: i64| p.min(order.px_ticks)));
+                            ask_prices.insert(order.px_ticks);
+                        }
+                    }
+                }
+                if bid.is_none()
+                    || ask.is_none()
+                    || bid.unwrap() >= ask.unwrap()
+                    || bid_prices.len().max(ask_prices.len()) > depth as usize
+                {
+                    return Err("invalid MBO state");
                 }
             }
         }

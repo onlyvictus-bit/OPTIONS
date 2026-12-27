@@ -1283,6 +1283,8 @@ export class HeatPane {
     window.addEventListener('mapper-sr',syncStrong);
     if(strong.on)queueMicrotask(syncStrong);
     this.gl.onFailed = () => this.#fallbackTo2D();
+    // A context may also disappear after linking. Its size limit then reads as zero.
+    this.#glCanvas.addEventListener('webglcontextlost', () => this.#fallbackTo2D(), { once: true });
     // A 2D picture the browser discarded comes back empty: draw it again at once rather than at the next change (review r14).
     this.#glCanvas.addEventListener('contextrestored', () => this.invalidate());
     this.#ctx = this.overlay.getContext('2d')!;

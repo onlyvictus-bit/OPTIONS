@@ -2,6 +2,23 @@ use of_core::*;
 use serde_json::{Value, json};
 const OLD: &str = include_str!("corpus/v1.json");
 #[test]
+fn atomic_book() {
+    let snapshot = valid("book",json!({"kind":"snapshot","source_depth":20,"depth_per_side":20,"truncated":false,"book":{"model":"MBP","rows":[{"side":"bid","px_ticks":10,"qty":1},{"side":"ask","px_ticks":11,"qty":2}]}}));
+    let mut state = BookState::default();
+    state.apply(&snapshot).unwrap();
+    let mut delta = valid("book",json!({"kind":"delta","base_seq":3,"edits":{"model":"MBP","rows":[{"op":"set","row":{"side":"bid","px_ticks":10,"qty":9}},{"op":"delete","row":{"side":"ask","px_ticks":12,"qty":0}}]}}));
+    delta.header.ordinal = 4;
+    assert!(delta.validate().is_ok());
+    assert!(state.apply(&delta).is_err());
+    assert_eq!(state.last_ordinal(), Some(3));
+    assert_eq!(state.levels()[0].qty, 1);
+    if let Body::Delta { edits: Changes::MBP { rows }, .. } = &mut delta.body {
+        rows.pop();
+    }
+    state.apply(&delta).unwrap();
+    assert_eq!(state.levels()[0].qty, 9);
+}
+#[test]
 fn regression() {
     let p = project_json(OLD, Retention::default()).unwrap();
     assert_eq!(p.microprice, "100.015");

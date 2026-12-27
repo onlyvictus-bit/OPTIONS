@@ -866,7 +866,7 @@ export class Hub {
       onLevels: frame => {
         const s = this.store.state, bookGone = nextBookGone(s.levels, frame, s.bookGone);
         this.store.set(bookGone === s.bookGone ? { levels: frame } : { levels: frame, bookGone });
-        this.#post({ type: 'live', books: frame.books, now: Date.now(), asOf: frame.asOf });
+        this.#post({ type: 'live', books: frame.books, now: this.source.replayCandles ? frame.asOf : Date.now(), asOf: frame.asOf });
       },
       onTick: tick => this.#tick(tick),
       onLayers: message => this.store.set({ layers: message.layers }),
@@ -881,6 +881,10 @@ export class Hub {
       // The browser's recordings came after its feeds: the flow held is the live seconds alone, the open interest lacks the readings kept
       // (read whole once, then only its newest bars), and the recording begins earlier than it said. Columns answered from the newest
       // recordings alone (`columnsEarly`) are asked for whole again, as when the long history's tiles come (drawn meanwhile).
+      onReplayTail: () => {
+        this.#columnsStale = true;
+        this.onColumns();
+      },
       onHistory: columnsEarly => {
         this.flow.invalidate(); this.onFlowChanged(); this.#readOiAgain(); void this.refreshMarkets();
         if (columnsEarly) { this.#healGen++; this.#columns.expireWhole(); this.#columnsStale = true; this.onColumns(); }
@@ -2083,7 +2087,7 @@ export class Hub {
     this.#columnsStale = false;
     this.#forgetColumns(holds.sweep(clock, stepMs, this.#columnsDrawn, new Set(ids)));
     // The source's clock: a page whose clock runs ahead would otherwise count the source's open minutes as settled and never ask for them again.
-    const now = clock - this.#sourceSkew, settled = settledBefore(now, stepMs);
+    const now = this.source.replayCandles ? pageNow() : clock - this.#sourceSkew, settled = settledBefore(now, stepMs);
     const asks = holds.plan(ids, seen, stepMs, now, clock, stale);
     if (!asks.length) return;
     const reach = columnReach(seen, stepMs);
@@ -2096,6 +2100,7 @@ export class Hub {
         const healGen = this.#healGen;
         // The map's own load (`early`): a browser source may answer it from its newest recordings, and says so when its history lands.
         const frame = await this.source.columns(ask.ids, ask.from, ask.to, stepMs, false, true);
+        if (this.source.replayCandles && healGen !== this.#healGen) continue;
         let whole = frame.instruments, wholeIds = ask.ids;
         if (frame.partial && !ask.tail) this.#columnsPartial(stepMs);
         if (ask.tail) {
@@ -2108,7 +2113,7 @@ export class Hub {
           if (tails.length) this.#postColumns({ type: 'columnsTail', stepMs, from: ask.from, instruments: tails }, stepMs);
           // What the other steps hold for these markets was recorded on the old grid too.
           if (other.size) this.#forgetColumns(holds.forgetElsewhere(stepMs, wholeIds));
-          if (other.size) whole = (await this.source.columns(wholeIds, reach.from, Math.min(Date.now() - this.#sourceSkew + MINUTE, reach.to), stepMs, false, true)).instruments;
+          if (other.size) whole = (await this.source.columns(wholeIds, reach.from, Math.min(this.sourceNow() + MINUTE, reach.to), stepMs, false, true)).instruments;
         }
         // Fence hold recording against a concurrent `healed()` so pre-heal responses cannot re-pin stale gaps.
         if (wholeIds.length && healGen === this.#healGen) {
@@ -2284,7 +2289,7 @@ export class Hub {
   }
 
   /** The source's clock (the page's, less the difference seen at boot): what the source counts as settled is by its own time. */
-  sourceNow(): number { return Date.now() - this.#sourceSkew; }
+  sourceNow(): number { return this.source.replayCandles ? pageNow() : Date.now() - this.#sourceSkew; }
 
   /** Executions per candle for a window (the footprint). */
   /** `cuts`: size lines (the coin's USD) whose orders each bar carries in `over`, where the source knows them. */

@@ -41,8 +41,7 @@ export class ReplayBar {
   /** Replay from `from` (already within what is held): the map's live edge becomes that moment and moves on at the chosen speed. */
   start(from: number, speed: ReplaySpeed = 10, paused=false): void {
     window.clearTimeout(this.#hideTimer);
-    startReplay(from, speed);
-    if(paused)pauseReplay();
+    startReplay(from, speed, paused);
     this.host.placeAt(from);
     this.root.hidden = false; this.root.classList.remove('ended');
     this.#sync();
@@ -74,7 +73,7 @@ export class ReplayBar {
 
   #tick = (): void => {
     this.#frame = 0;
-    if (!replaying()) return;
+    if (!replayView()?.playing) return;
     if (caughtUp()) { this.stop(t('The replay caught up with now: live again.')); return; }
     const now = performance.now();
     if (now - this.#lastDraw >= 250 && document.visibilityState === 'visible') {

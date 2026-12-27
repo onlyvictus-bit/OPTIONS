@@ -23,7 +23,8 @@ def short(s):
 def describe(name,data):
     p=Path(name)
     key=p.name
-    fixed={'India.ps1':'Windows setup, verify, test, run, depthlens and research commands',
+    fixed={'GEX-HYBRID-REVIEW.md':'GEX and ORB integration review, numerical failures, chart design and build acceptance tests',
+           'India.ps1':'Windows setup, verify, test, run, depthlens and research commands',
            'INDIA.md':'Dependencies, install steps and offline replay URLs',
            'phase26_server.py':'Launch the original UI on loopback with synthetic RAM and retained WebSocket feeds',
            'phase26_check.py':'Browser checks for top-20 parity, seek, midpoint and GIF export',
@@ -89,12 +90,24 @@ for row in rows:
 assert i==len(raw)
 groups['Root'].append(('FILEINDEX.md','This generated inventory','—','—'))
 lines=['# OPTIONS file index','',
-    f'**{len(rows)+1:,} tracked files** · [Progress and remaining work](FINISHED-AND-REMAINING.md) · [Integration plan](docs/fable/PLAN.md) · [Windows setup](INDIA.md)','',
-    'Each file path opens its repository file. Use the contents below or search for a filename. Details identify the role, a sample test or selected symbols. The inventory includes documentation added after the [tested application snapshot](https://github.com/onlyvictus-bit/OPTIONS/tree/e7c975105e2a2cdd42289428c22dc8eca6866da1).','',
+    f'**{len(rows)+1:,} indexed files** · [Progress and remaining work](FINISHED-AND-REMAINING.md) · [Integration plan](docs/fable/PLAN.md) · [Windows setup](INDIA.md)','',
+    'Each file path opens its repository file. Use the contents below or search for a filename. Details identify the role, a sample test or selected symbols. The inventory includes local changes since the [earlier application snapshot](https://github.com/onlyvictus-bit/OPTIONS/tree/e7c975105e2a2cdd42289428c22dc8eca6866da1).','',
     'Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. The index omits its own size and hash to avoid a circular dependency. File presence alone does not prove runtime coverage.','',
+    '**Phase 3 offline hardening is paused.** [Verified results](FINISHED-AND-REMAINING.md#current-build-and-decision) · [Current architecture](docs/architecture.md#india-offline-architecture) · [Deferred work](FINISHED-AND-REMAINING.md#deferred-phase-3-work)','',
+    'The local checkpoint recorded 303 passing regression checks and two archive runs with one million trades each. The 1/4/8-pane tests on one chart missed the rendering target. Independent charts and full-depth reconstruction remain open.','',
     '## Start here','',
+    '**Future GEX build** · [Build order and release tests](GEX-HYBRID-REVIEW.md#build-order-and-release-tests). First verify that spot, futures, CE/PE quotes and open interest belong to the same underlying and were available at the replay time.','',
     '| Task | File |','|---|---|']
-for title,path in [('Install and run','INDIA.md'),('Windows commands','India.ps1'),('Start the synthetic server','backend/phase26_server.py'),('Trace the browser adapter','src/app/dhan-source.ts'),('Inspect storage','backend/phase24_store.py'),('Inspect Rust book analytics','backend/hyperliquid-market-depth-analyzer/crates/analytics/src/lib.rs'),('Verify the chart','backend/phase26_check.py')]:
+for title,path in [
+    ('Review the GEX and ORB plan before starting the build','GEX-HYBRID-REVIEW.md'),
+    ('Review the offline architecture','docs/architecture.md'),
+    ('Verify three original chart routes','backend/phase3_check.py'),
+    ('Check mixed CE, PE and futures','backend/test_phase31_instruments.py'),
+    ('Trace sequence and Parquet validation','backend/phase3_store.py'),
+    ('Reproduce boundary cases','backend/test_phase3_contract.py'),
+    ('Trace the typed worker','src/app/browser/phase26-feed.ts'),
+    ('Inspect the subscription supervisor','backend/phase2/phase3-adapters.ts'),
+    ('Install and run','INDIA.md'),('Windows commands','India.ps1'),('Start the synthetic server','backend/phase26_server.py'),('Trace the browser adapter','src/app/dhan-source.ts'),('Inspect storage','backend/phase24_store.py'),('Inspect Rust book analytics','backend/hyperliquid-market-depth-analyzer/crates/analytics/src/lib.rs'),('Check legacy replay','backend/phase26_check.py')]:
     lines.append('| '+title+' | '+link(repo/path,path)+' |')
 lines+=['','## Contents','','| Section | Files | Bytes |','|---|---:|---:|']
 def anchor(k):return k.lower().replace(' ','-').replace('/','').replace('.','')
@@ -111,7 +124,7 @@ paths={row.split('\t')[1] for row in rows}|{'FILEINDEX.md'}
 if args.check and git('show',':FILEINDEX.md').decode('utf8')!=text:
     raise SystemExit('Staged FILEINDEX.md is stale. Regenerate and stage it.')
 docs={'FILEINDEX.md':text}
-for name in ['FINISHED-AND-REMAINING.md','docs/fable/PLAN.md','README.md','INDIA.md']:
+for name in ['FINISHED-AND-REMAINING.md','docs/fable/PLAN.md','README.md','INDIA.md','docs/architecture.md','GEX-HYBRID-REVIEW.md']:
     doc=git('show',':'+name).decode('utf8')
     docs[name]=doc.split('<p align="center">')[0] if name=='README.md' else doc
 links=0

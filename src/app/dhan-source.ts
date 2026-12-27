@@ -1,10 +1,11 @@
 import { t } from './i18n.ts';
 import {createLiquidityFeature} from './liquidity-signals.ts';
 import {mergeHistory} from './dhan-history.ts';
+import {COLUMN_MS} from '../shared/recorder.ts';
 import {recordedEvidence} from './dhan-evidence.ts';
-import {pageNow,replaying} from './replay/clock.ts';
+import {pageNow,replaying,replayPace} from './replay/clock.ts';
 import {MarketFeatures} from './market-features.ts';
-import {mountStrong,clearStrong,observeStrong} from './strong-sr.ts';
+import {mountStrong,clearStrong,observeStrong,Detector,showStrong} from './strong-sr.ts';
 import {showCandles} from './orb-candles.ts';
 import type { DataSource, LiveHandlers } from './source.ts';
 import { DhanReplayConnector, INDIA_TIME_ZONE } from '../shared/dhan-replay.ts';
@@ -13,7 +14,7 @@ import { useClocks } from './replay/clock.ts';
 const origin = 'http://127.0.0.1:18100';
 type State = {instrument:'EQ'|'FNO'; depth:number; index:number; playing:boolean};
 import {analytics,oiBars,period,tickPrice,type Observation} from './dhan-analytics.ts';
-type Frame={mapper:{time:number;symbol:string;bids:[number,number][];asks:[number,number][]};map:{data:Observation & {epoch?:number;level:number;source:string;instrument:{symbol:string;security_id:string;exchange_segment:string;tick_size:number;lot_size?:number|null;strike?:number;expiry?:string;side?:string}}}};
+type Frame={cursor?:{seq:string;stamp:string;identity:string;zones:ReturnType<Detector['update']>};mapper:{time:number;symbol:string;bids:[number,number][];asks:[number,number][]};map:{data:Observation & {epoch?:number;ingest_ts_ns?:string;seq_no?:number|string;subindex?:number|string;wire_subindex?:number|string;source_seq?:string|null;contract?:Record<string,unknown>;dataset_revision?:string;microprice?:string;level:number;source:string;instrument:{symbol:string;security_id:string;exchange_segment:string;tick_size:number;lot_size?:number|null;strike?:number;expiry?:string;side?:string}}}};
 async function read<T>(route:string):Promise<T>{
   const response=await fetch(origin+route,{cache:'no-store',signal:AbortSignal.timeout(5000)});
   if(!response.ok)throw Error(t('Replay HTTP ')+response.status);
@@ -209,8 +210,13 @@ async function rawFrames(bar:HTMLElement):Promise<Frame[]>{
     // Replay has a millisecond clock. Keep same-ms books individually reachable,
     // without changing their timestamps or letting a seek reveal a later subindex.
     const collision=page.frames.findIndex((f,i)=>i>0&&f.mapper.time===page.frames[i-1]!.mapper.time);
-    if(collision>0){
+    if(collision>0&&params.get('binary')!=='1'){
       page.frames.length=collision;
+      const end=page.frames[collision-1]!.mapper.time;
+      if(page.evidence){
+        page.evidence.bars=page.evidence.bars.filter(b=>b[6]!<=end);
+        page.evidence.trades=page.evidence.trades.filter(r=>r.received<=end);
+      }
       page.more=true;
       page.gapAfter=undefined;
     }
@@ -227,7 +233,8 @@ async function rawFrames(bar:HTMLElement):Promise<Frame[]>{
       go(back&&Number.isSafeInteger(previous)&&previous>=0&&previous<rawStart?previous:Math.max(0,rawStart-rawLimit));
     };
     next.onclick=()=>go(rawStart+page.frames.length);
-    controls.append(prev,rawLabel,next);
+    if(params.get('binary')==='1')controls.append(key.startsWith('synthetic-')?t('SYNTHETIC · '):'',t('Binary depth'));
+    else controls.append(prev,rawLabel,next);
     const gaps=[page.gapBefore,page.gapAfter].filter(Boolean);
     if(gaps.length)controls.append(' · '+t('Gaps: ')+gaps.join(' / '));
     bar.before(controls);
@@ -243,7 +250,7 @@ export async function dhanSource():Promise<DataSource>{
   const candles=raw?undefined:showCandles(orb);
   const faults=new Set<string>();
   const features=new MarketFeatures(id=>faults.add(id));
-  features.register({id:'strong-sr',reset:clearStrong,observe:sample=>observeStrong(sample.book,sample.ltp)});
+  if(!(raw&&params.get('binary')==='1'))features.register({id:'strong-sr',reset:clearStrong,observe:sample=>observeStrong(sample.book,sample.ltp)});
   if(typeof window!=="undefined")features.register(createLiquidityFeature(document.getElementById("india-nav")!));
   let provider:number[][]=[];
   let gaps=0,interrupted=false,lastValid=0;
@@ -314,7 +321,38 @@ export async function dhanSource():Promise<DataSource>{
     listen();
   })]:raw?await rawFrames(bar):archived?await (await fetch('/archive.json?key='+encodeURIComponent(params.get('key')??''))).json():await read<Frame[]>(scenario==='sideways'?'/frames':'/scenario/'+encodeURIComponent(scenario));
   const binary=raw&&params.get('binary')==='1';
+  const transport=params.get('transport');
+  const columns=binary&&transport==='columns';
+  const bundle=binary&&transport==='bundle';
+  const typed=columns||bundle;
+  if(bundle){
+    if(params.get('key')!=='synthetic-sync')throw Error('Invalid bundle selection');
+    const response=await fetch('/api/v3/bundle-meta',{cache:'no-store'});
+    if(!response.ok)throw Error('Bundle unavailable');
+    const pin=await response.json();
+    const d=frames[0]!.map.data,c=pin.contract,i=d.instrument;
+    if(c.native_id!==i.security_id||c.segment!==i.exchange_segment||c.right!==i.side||c.expiry!==i.expiry||
+       Number(c.strike)!==i.strike||c.lot!==i.lot_size||c.tick_num/c.tick_den!==i.tick_size||c.symbol!==i.symbol||
+       !Array.isArray(pin.positions)||pin.positions.length!==frames.length)throw Error('Bundle seed mismatch');
+    frames.forEach(({map:{data}},j)=>{
+      const position=pin.positions[j];
+      if(String(data.seq_no)!==position.ordinal||data.ingest_ts_ns!==position.stamp)throw Error('Bundle cursor mismatch');
+      data.contract=c;data.dataset_revision=pin.dataset;data.source_seq=position.source;
+      data.wire_subindex=position.part;
+    });
+  }
   const horizon=frames.at(-1)?.mapper.time;
+  // The archive ordinal includes non-book records. Never substitute the socket counter.
+  const provenance=binary?frames.map(({map:{data:d}})=>({
+    epoch:d.epoch,ingest_ts_ns:d.ingest_ts_ns,seq_no:d.seq_no,subindex:d.subindex,wire_subindex:d.wire_subindex,source_seq:d.source_seq,dataset_revision:d.dataset_revision,microprice:d.microprice
+  })):[];
+  const detector=new Detector();
+  let pinned:Frame|undefined;
+  function levels(h:LiveHandlers,f:Frame){
+    const {time,bids,asks}=f.mapper;
+    h.onLevels({asOf:time,books:[{id,venue:'dhan',timestamp:time,coarse:false,bids:side(bids),asks:side(asks)}]});
+    if(f.cursor)showStrong(time,f.cursor.zones);
+  }
   if(binary){
     if(rawStart||params.has('from_ns')||params.has('to_ns'))throw Error('Binary replay needs an unfiltered stream');
     frames.length=1;
@@ -328,7 +366,7 @@ export async function dhanSource():Promise<DataSource>{
   function validate(row:Frame){
     const data=row.map.data;
     if(!Number.isSafeInteger(data.level)||data.level<1||data.level>4096||JSON.stringify(data.instrument)!==JSON.stringify(meta)||data.source!==(raw?'raw':recorded||archived?'archive':orb?'orb':'synthetic')||(!orb&&!archived&&data.instrument.exchange_segment!=='NSE_'+initial.instrument)||
-       row.mapper.time!==data.timestamp||data.level!==initial.depth||(!orb&&!archived&&(row.mapper.bids.length!==initial.depth||row.mapper.asks.length!==initial.depth))||
+       row.mapper.time!==data.timestamp||data.level!==initial.depth||(!raw&&!orb&&!archived&&(row.mapper.bids.length!==initial.depth||row.mapper.asks.length!==initial.depth))||
        (!raw&&(!Number.isFinite(data.ltp)||data.ltp<=0||!Number.isSafeInteger(data.volume)||data.volume<0)))throw Error('Unexpected Dhan frame');
     for(const side of ['bids','asks'] as const){
       const original=data.depth[side==='bids'?'buy':'sell'];
@@ -346,7 +384,7 @@ export async function dhanSource():Promise<DataSource>{
   let index=initial.index;
   const now=()=>frames[index]!.mapper.time;
   useClocks(()=>performance.now(),now);
-  const tape=raw&&evidenceInput?recordedEvidence(evidenceInput,id,tick,now,first.mapper.time,params.get('lane')==='estimated',bar,horizon):undefined;
+  const tape=raw&&evidenceInput?recordedEvidence(evidenceInput,id,tick,binary?pageNow:now,first.mapper.time,params.get('lane')==='estimated',bar,horizon,binary):undefined;
   const calculate=()=>analytics(raw?[]:frames.slice(0,index+1).map(f=>f.map.data),id,tick,raw?now:undefined);
   let stats=calculate();
   const side=(levels:[number,number][])=>{
@@ -363,7 +401,11 @@ export async function dhanSource():Promise<DataSource>{
     const b=total(f.mapper.bids),a=total(f.mapper.asks);
     const peak=(rows:[number,number][])=>rows.reduce((top,x)=>x[1]>top[1]?x:top);
     const wall=(rows:[number,number][])=>{const [price,size]=peak(rows);return size+' @ ₹'+price.toFixed(digits);};
-    return ['MBP '+((b-a)/(b+a)*100).toFixed(2)+'%',t('Micro ₹')+((bid[0]*ask[1]+ask[0]*bid[1])/qty).toFixed(4),
+    const micro=(bid[0]*ask[1]+ask[0]*bid[1])/qty;
+    const verified=f.map.data.microprice;
+    if(verified!==undefined&&(!Number.isFinite(Number(verified))||Math.abs(Number(verified)-micro)>Number.EPSILON*Math.abs(micro)*8))
+      throw Error('DepthLens price disagreement');
+    return ['MBP '+((b-a)/(b+a)*100).toFixed(2)+'%',t('Micro ₹')+(verified===undefined?micro:Number(verified)).toFixed(4),
       t('Midpoint')+' ₹'+midpoint(f).toFixed(digits+1),t('Largest bid')+' '+wall(f.mapper.bids),t('Largest ask')+' '+wall(f.mapper.asks),
       (tape?'LTP':t('LTP / OHLC / CVD'))+' · '+t('Unavailable')].join('   /   ');
   }
@@ -395,7 +437,7 @@ export async function dhanSource():Promise<DataSource>{
       if(d.gapBefore)features.reset();
       features.publish({version:1,instrument:id,epoch:d.epoch??0,source:recorded||archived?'archive':orb?'orb':'synthetic',depth:d.level,book:f.mapper,ltp:raw?midpoint(f):d.ltp,tick,volume:d.volume,...(d.last_trade_ms===undefined?{}:{lastTradeMs:d.last_trade_ms})});
     }
-    index=state.index;stats=calculate();
+    index=state.index;if(!raw)stats=calculate();
     const row=frames[index]!.mapper;
     if(!replaying())describe(state);
     bar.title=raw?t('Midpoint')+t(' = (B₁ + A₁) / 2 · MBP = (ΣB − ΣA) / (ΣB + ΣA) · B,A = p × q'):t('Sampled book. Volume, VWAP, CVD and trade sizes cover retained observations only. No confirmed trade direction. Liquidations, funding, long/short and absorption unavailable.');
@@ -409,7 +451,7 @@ export async function dhanSource():Promise<DataSource>{
       remember(frames[index]!);
       candles?.update(history.map(([last_trade_ms,ltp])=>({timestamp:a.timestamp,last_trade_ms,ltp,level:a.level,instrument:meta})));
     }else candles?.update(frames.slice(0,index+1).map(f=>f.map.data));
-    h.onLevels({asOf:now(),books:[{id,venue:'dhan',timestamp:now(),coarse:false,bids:side(row.bids),asks:side(row.asks)}]});
+    if(!binary||!replaying())levels(h,frames[index]!);
     if(raw){
       bar.dataset.rawBook='1';
       if(!replaying())markBook(h,frames[index]!);
@@ -436,19 +478,42 @@ export async function dhanSource():Promise<DataSource>{
     const nav=document.getElementById('india-nav')!;
     nav.insertBefore(slider,nav.children[2]??null);slider.after(latest);
     const seek=(at:number|null)=>window.dispatchEvent(new CustomEvent('mapper-seek',{detail:at}));
-    slider.oninput=()=>{const row=frames[Number(slider.value)];if(row)seek(row.mapper.time);};
-    latest.onclick=()=>seek(null);
+    slider.oninput=()=>{const row=frames[Number(slider.value)];if(row){
+      if(binary)pinned=row;
+      seek(row.mapper.time);
+      if(binary)sync();
+    }};
+    latest.onclick=()=>{seek(null);if(binary)sync();};
+    let displayed:Frame|undefined;
     let shown=-1;let lastSample=-1;
     function sync(){
       slider.max=String(index);slider.disabled=index===0;
       const replay=replaying();
       latest.hidden=!replay;
+      if(!replay||replayPace()!==0)pinned=undefined;
       if(!replay&&!seeking){slider.value=String(index);return;}
       const at=pageNow();
       let n=index;while(n>0&&frames[n]!.mapper.time>at)n--;
+      if(binary&&replay){
+        if(pinned&&pinned.mapper.time!==at)pinned=undefined;
+        if(pinned)n=frames.indexOf(pinned);
+        if(n<0||frames[n]!.mapper.time>at){
+          displayed=undefined;seeking=true;slider.value='0';
+          slider.setAttribute('aria-valuetext',t('Outside retained depth'));
+          bar.dataset.mode='Replay';
+          bar.textContent=t('REPLAY / Outside retained depth')+(pinned?.cursor?' #'+pinned.cursor.seq:'');
+          metrics.textContent=t('Select a retained book or Latest depth');
+          return;
+        }
+        if(replayPace()===0&&!pinned)pinned=frames[n];
+      }
       if(replay&&frames[n]!.mapper.time>at){seek(null);return;}
-      if(shown===frames[n]!.mapper.time&&replay===seeking){tape?.display(at);return;}
-      const forward=replay&&seeking&&shown<frames[n]!.mapper.time&&frames[lastSample]?.mapper.time===shown;
+      slider.value=String(n);
+      slider.removeAttribute('aria-valuetext');
+      if(binary)tape?.advance(at);
+      if(displayed===frames[n]&&replay===seeking){tape?.display(at);return;}
+      const forward=replay&&seeking&&n>lastSample&&frames[lastSample]===displayed;
+      displayed=frames[n];
       shown=frames[n]!.mapper.time;seeking=replay;slider.value=String(n);
       const row=frames[n]!,prefix=frames.slice(0,n+1);
       if(!forward)features.reset();
@@ -458,11 +523,17 @@ export async function dhanSource():Promise<DataSource>{
         features.publish({version:1,instrument:id,epoch:d.epoch??0,source:'archive',depth:d.level,book:f.mapper,ltp:raw?midpoint(f):d.ltp,tick,volume:d.volume,...(d.last_trade_ms===undefined?{}:{lastTradeMs:d.last_trade_ms})});
       }
       lastSample=n;
+      if(binary){levels(h,row);h.onHistory?.(true);}
       if(raw)markBook(h,frames[n]!);
       candles?.depth(row.mapper.bids,row.mapper.asks);
       candles?.update(prefix.map(f=>f.map.data),recorded||archived||replay);
       if(replay){
         bar.dataset.mode='Replay';bar.textContent=t('REPLAY / ')+symbol+' / '+(n+1)+' of '+frames.length+' / '+new Date(shown).toLocaleTimeString('en-GB',{timeZone:INDIA_TIME_ZONE})+' IST';
+        if(row.cursor){
+          const d=row.map.data;
+          bar.textContent+=' · #'+row.cursor.seq+' · '+row.cursor.stamp+' ns · '+t('Bid ₹')+row.mapper.bids[0]![0].toFixed(digits)+' · '+t('Ask ₹')+row.mapper.asks[0]![0].toFixed(digits);
+          if(d.seq_no!==undefined)bar.textContent+=' · '+t('Ordinal ')+d.seq_no+'.'+d.subindex;
+        }
         metrics.textContent=raw?rawMetrics(row):t('Replay paused or playing / historical depth / alerts disabled');
         tape?.display(at);
       }else if(interrupted&&!recorded)hold(t('Waiting for fresh depth'));
@@ -486,16 +557,55 @@ export async function dhanSource():Promise<DataSource>{
         const marker=document.createElement('span');
         marker.id='phase26-feed';marker.textContent=t('Loading…');bar.before(marker);
         const feed=new Worker(new URL('./browser/feeds.worker.ts',import.meta.url),{type:'module'});
-        let prior=0n,lastRefresh=0;
-        const stop=(state:string)=>{feed.terminate();h.onHistory?.();marker.dataset.state=state;marker.textContent=state==='complete'?'✓':t('Held');};
+        let prior=0n,lastRefresh=0,accepted=0n,identity='';
+        const seedData=first.map.data;
+        const batch=params.get('render')==='batched'&&!evidenceInput?.trades.length&&!evidenceInput?.bars.length;
+        let refreshedMinute=-1,finished=false,position:readonly [bigint,bigint]|undefined;
+        const stop=(state:string,detail='')=>{
+          if(finished||closed)return;
+          finished=true;
+          if(!accepted)state='held';
+          feed.terminate();h.onHistory?.(true);marker.dataset.state=state;marker.textContent=state==='complete'?'✓ #'+marker.dataset.first+'–'+accepted:t('Held')+' · '+t('Last accepted')+' #'+accepted;
+          if(state==='held'){
+            if(detail)marker.textContent+=' · '+detail;
+            const retry=document.createElement('button');
+            retry.textContent=t('Restart replay');retry.onclick=()=>location.reload();marker.after(retry);
+          }};
         feed.onerror=()=>stop('held');
         feed.onmessage=(event:MessageEvent<import('./browser/phase26-feed.ts').BinaryMessage>)=>{
           const msg=event.data;
-          if('status' in msg){stop(msg.status);return;}
+          if(finished||closed)return;
+          if('status' in msg){
+            const r=msg.recovery;
+            stop(msg.status,r?r.reason+' '+r.ranges.map(([a,b])=>a+'–'+b).join(', '):'');
+            return;
+          }
           try{
             const ns=BigInt(msg.stamp),time=Number(ns/1000000n);
-            if(msg.market!==meta.exchange_segment+':'+meta.security_id||ns<prior||(prior>0n&&time===now())||
-               (!prior&&(msg.seq!=='1'||time!==first.mapper.time)))throw Error('Replay identity');
+            const [source,market,epoch,,,step]=JSON.parse(msg.identity) as string[];
+            const origin=provenance[Number(accepted)];
+            if(source!=='offline'||market!==msg.market||market!==meta.exchange_segment+':'+meta.security_id||
+               epoch!==String(seedData.epoch)||Number(step)!==tick||ns<prior||msg.seq!==String(accepted+1n)||
+               (identity&&identity!==msg.identity)||(origin&&(origin.ingest_ts_ns!==msg.stamp||String(origin.epoch)!==epoch))||
+               (!accepted&&time!==first.mapper.time))throw Error('Replay identity');
+            if(typed&&(!msg.supervised||!seedData.dataset_revision||msg.dataset!==seedData.dataset_revision))throw Error('Wrong dataset');
+            if(typed&&!accepted){
+              const expected=seedData.contract,actual=msg.contract;
+              if(!actual||!expected||Object.keys(actual).length!==Object.keys(expected).length||
+                Object.entries(expected).some(([k,v])=>['tick_num','tick_den','lot'].includes(k)
+                  ?!Number.isSafeInteger(v)||String(v)!==actual[k]:actual[k]!==v))throw Error('Wrong dated contract');
+            }
+            const p=msg.provenance;
+            if(Boolean(accepted)&&Boolean(position)!==Boolean(p))throw Error('Replay metadata changed');
+            if(p){
+              const ordinal=BigInt(p.archiveOrdinal),sub=BigInt(p.bookSubindex);
+              if(position&&(ordinal<position[0]||(ordinal===position[0]&&sub<=position[1])))throw Error('Replay order');
+              if(origin&&((origin.seq_no!==undefined&&String(origin.seq_no)!==p.archiveOrdinal)||
+                (origin.subindex!==undefined&&String(origin.subindex)!==p.bookSubindex)||
+                (origin.wire_subindex!=null&&String(origin.wire_subindex)!==p.wireSubindex)||
+                (origin.source_seq!==undefined&&origin.source_seq!==p.sourceSeq)))throw Error('Replay provenance');
+              position=[ordinal,sub];
+            }
             const unpack=(a:Float64Array)=>{
               const rows:{price:number;quantity:number;orders:number}[]=[];
               for(let i=0;i<a.length;i+=3)rows.push({price:a[i]!,quantity:a[i+1]!,orders:a[i+2]!});
@@ -504,27 +614,43 @@ export async function dhanSource():Promise<DataSource>{
             const buy=unpack(msg.bids),sell=unpack(msg.asks);
             const pairs=(items:typeof buy):[number,number][]=>items.map(r=>[r.price,r.quantity]);
             const f:Frame={mapper:{time,symbol,bids:pairs(buy),asks:pairs(sell)},
-              map:{data:{instrument:meta,level:initial.depth,source:'raw',timestamp:time,depth:{buy,sell},ltp:NaN,volume:NaN}}};
+              map:{data:{...origin,...(p?{seq_no:p.archiveOrdinal,subindex:p.bookSubindex,
+                wire_subindex:p.wireSubindex??undefined,source_seq:p.sourceSeq}:{}),epoch:seedData.epoch,ingest_ts_ns:msg.stamp,instrument:meta,level:initial.depth,source:'raw',timestamp:time,depth:{buy,sell},ltp:NaN,volume:NaN}}};
             validate(f);
-            if(!prior){
+            f.cursor={seq:msg.seq,stamp:msg.stamp,identity:msg.identity,zones:detector.update(f.mapper,midpoint(f),true)};
+            if(!accepted){
               if(JSON.stringify(f.mapper.bids)!==JSON.stringify(first.mapper.bids)||JSON.stringify(f.mapper.asks)!==JSON.stringify(first.mapper.asks))throw Error('Replay seed mismatch');
-              frames[0]=f;
+              for(const side of ['buy','sell'] as const){
+                if(seedData.depth[side].some((v,i)=>(v as {price:number;orders:number}).orders!==(side==='buy'?buy:sell)[i]?.orders))throw Error('Replay seed orders');
+              }
+              frames[0]=first=f;
+              showStrong(time,f.cursor.zones);
             }else{
               frames.push(f);
               if(frames.length>300){frames.shift();index--;}
             }
-            prior=ns;
+            prior=ns;identity=msg.identity;
             if(msg.seq!=='1'){
-              tape?.advance(time);
+              if(!replaying())tape?.advance(time);
               send(h,{...initial,index:frames.length-1});
               const current=performance.now();
-              if(current-lastRefresh>=120){lastRefresh=current;h.onHistory?.();}
+              // onLevels already posts every open-minute book. Refresh closed history on rollover.
+              const minute=Math.floor(time/COLUMN_MS);
+              if(!replaying()&&(minute!==refreshedMinute||(!batch&&current-lastRefresh>=120))){
+                lastRefresh=current;refreshedMinute=minute;
+                // Once the retained window slides, a tail alone would keep evicted columns.
+                if(batch&&accepted<300n&&h.onReplayTail)h.onReplayTail();
+                else h.onHistory?.(true);
+              }
             }
-            marker.textContent='WS '+msg.seq;marker.dataset.seq=msg.seq;marker.dataset.state='playing';
+            accepted++;
+            marker.dataset.stamp=msg.stamp;
+            marker.dataset.first=frames[0]!.cursor!.seq;
+            marker.textContent='WS #'+marker.dataset.first+'–'+msg.seq;marker.dataset.seq=msg.seq;marker.dataset.state='playing';
             feed.postMessage(msg.seq);
           }catch{stop('held');}
         };
-        feed.postMessage({binaryReplay:params.get('speed')??'10',saved:params.get('key')!=='synthetic-memory'});
+        feed.postMessage({...(columns?{columns:true}:{}),...(bundle?{transport:'bundle'}:{}),binaryReplay:params.get('speed')??'10',saved:params.get('key')!=='synthetic-memory'});
         return {close(){closed=true;feed.terminate();marker.remove();disposeReplay();},tape(){}};
       }
       if(archived)return {close(){closed=true;disposeReplay();},tape(){}};
@@ -571,7 +697,15 @@ export async function dhanSource():Promise<DataSource>{
     },
     columns:async(ids,from,to,stepMs)=>{
       if(!ids.includes(id))return {from,to,stepMs,instruments:[]};
-      const selected=frames.slice(0,index+1).filter(r=>r.mapper.time>=from&&r.mapper.time<to);
+      // Resolve a paused book before reducing equal chart times to their last visible state.
+      const end=binary&&replaying()&&pinned?frames.indexOf(pinned):index;
+      const selected:Frame[]=[];
+      for(let i=0;i<=end;i++){
+        const f=frames[i]!,time=f.mapper.time;
+        if(time<from||time>=to||(binary&&replaying()&&time>pageNow()))continue;
+        if(binary&&selected.at(-1)?.mapper.time===time)selected.pop();
+        selected.push(f);
+      }
       const size=selected.reduce((total,r)=>total+r.mapper.bids.length+r.mapper.asks.length,0);
       const bins=new Int32Array(size),bid=new Float32Array(size),ask=new Float32Array(size),times:number[]=[],counts:number[]=[];
       let offset=0;

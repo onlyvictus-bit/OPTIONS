@@ -1,22 +1,36 @@
 # OPTIONS file index
 
-**1,739 tracked files** · [Progress and remaining work](FINISHED-AND-REMAINING.md) · [Integration plan](docs/fable/PLAN.md) · [Windows setup](INDIA.md)
+**1,753 indexed files** · [Progress and remaining work](FINISHED-AND-REMAINING.md) · [Integration plan](docs/fable/PLAN.md) · [Windows setup](INDIA.md)
 
-Each file path opens its repository file. Use the contents below or search for a filename. Details identify the role, a sample test or selected symbols. The inventory includes documentation added after the [tested application snapshot](https://github.com/onlyvictus-bit/OPTIONS/tree/e7c975105e2a2cdd42289428c22dc8eca6866da1).
+Each file path opens its repository file. Use the contents below or search for a filename. Details identify the role, a sample test or selected symbols. The inventory includes local changes since the [earlier application snapshot](https://github.com/onlyvictus-bit/OPTIONS/tree/e7c975105e2a2cdd42289428c22dc8eca6866da1).
 
 Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. The index omits its own size and hash to avoid a circular dependency. File presence alone does not prove runtime coverage.
 
+**Phase 3 offline hardening is paused.** [Verified results](FINISHED-AND-REMAINING.md#current-build-and-decision) · [Current architecture](docs/architecture.md#india-offline-architecture) · [Deferred work](FINISHED-AND-REMAINING.md#deferred-phase-3-work)
+
+The local checkpoint recorded 303 passing regression checks and two archive runs with one million trades each. The 1/4/8-pane tests on one chart missed the rendering target. Independent charts and full-depth reconstruction remain open.
+
 ## Start here
+
+**Future GEX build** · [Build order and release tests](GEX-HYBRID-REVIEW.md#build-order-and-release-tests). First verify that spot, futures, CE/PE quotes and open interest belong to the same underlying and were available at the replay time.
 
 | Task | File |
 |---|---|
+| Review the GEX and ORB plan before starting the build | [GEX-HYBRID-REVIEW.md](GEX-HYBRID-REVIEW.md) |
+| Review the offline architecture | [docs/architecture.md](docs/architecture.md) |
+| Verify three original chart routes | [backend/phase3_check.py](backend/phase3_check.py) |
+| Check mixed CE, PE and futures | [backend/test_phase31_instruments.py](backend/test_phase31_instruments.py) |
+| Trace sequence and Parquet validation | [backend/phase3_store.py](backend/phase3_store.py) |
+| Reproduce boundary cases | [backend/test_phase3_contract.py](backend/test_phase3_contract.py) |
+| Trace the typed worker | [src/app/browser/phase26-feed.ts](src/app/browser/phase26-feed.ts) |
+| Inspect the subscription supervisor | [backend/phase2/phase3-adapters.ts](backend/phase2/phase3-adapters.ts) |
 | Install and run | [INDIA.md](INDIA.md) |
 | Windows commands | [India.ps1](India.ps1) |
 | Start the synthetic server | [backend/phase26_server.py](backend/phase26_server.py) |
 | Trace the browser adapter | [src/app/dhan-source.ts](src/app/dhan-source.ts) |
 | Inspect storage | [backend/phase24_store.py](backend/phase24_store.py) |
 | Inspect Rust book analytics | [backend/hyperliquid-market-depth-analyzer/crates/analytics/src/lib.rs](backend/hyperliquid-market-depth-analyzer/crates/analytics/src/lib.rs) |
-| Verify the chart | [backend/phase26_check.py](backend/phase26_check.py) |
+| Check legacy replay | [backend/phase26_check.py](backend/phase26_check.py) |
 
 ## Contents
 
@@ -25,23 +39,23 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [.github](#github) | 1 | 4,354 |
 | [DepthLens](#depthlens) | 68 | 1,547,782 |
 | [Recorder copy](#recorder-copy) | 5 | 15,514 |
-| [Root](#root) | 18 | 441,193 |
-| [Rust core](#rust-core) | 11 | 51,754 |
-| [backend](#backend) | 60 | 417,035 |
+| [Root](#root) | 20 | 487,820 |
+| [Rust core](#rust-core) | 13 | 80,215 |
+| [backend](#backend) | 66 | 512,415 |
 | [crates](#crates) | 5 | 33,079 |
 | [dhan](#dhan) | 3 | 7,828 |
-| [docs](#docs) | 46 | 12,913,989 |
+| [docs](#docs) | 46 | 12,930,036 |
 | [examples](#examples) | 3 | 11,005 |
-| [scripts](#scripts) | 28 | 217,242 |
+| [scripts](#scripts) | 29 | 218,198 |
 | [src/adapters](#srcadapters) | 27 | 410,334 |
 | [src/analytics](#srcanalytics) | 1 | 143 |
-| [src/app](#srcapp) | 728 | 24,865,315 |
+| [src/app](#srcapp) | 728 | 24,879,944 |
 | [src/core](#srccore) | 29 | 217,490 |
 | [src/domain](#srcdomain) | 3 | 34,272 |
 | [src/server](#srcserver) | 67 | 1,382,417 |
-| [src/shared](#srcshared) | 49 | 913,263 |
-| [tests](#tests) | 586 | 9,611,504 |
-| [work](#work) | 1 | 8,660 |
+| [src/shared](#srcshared) | 49 | 919,197 |
+| [tests](#tests) | 589 | 9,624,132 |
+| [work](#work) | 1 | 10,189 |
 
 [Regenerate and verify this index](FINISHED-AND-REMAINING.md#maintenance)
 
@@ -148,9 +162,11 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [.gitignore](.gitignore) | Git exclusions | 682 | 5c1f0281a7ad |
 | [AGENTS.md](AGENTS.md) | LiquidityMapperFast agent instructions | 328,486 | 5aa98323b8bf |
 | [FILEINDEX.md](FILEINDEX.md) | This generated inventory | — | — |
-| [FINISHED-AND-REMAINING.md](FINISHED-AND-REMAINING.md) | OPTIONS — finished work and remaining tasks | 10,254 | 1c570be77c08 |
-| [INDIA.md](INDIA.md) | Dependencies, install steps and offline replay URLs | 3,053 | a8d11bbff6d6 |
-| [India.ps1](India.ps1) | Windows setup, verify, test, run, depthlens and research commands | 3,177 | af7fa793772e |
+| [FINISHED-AND-REMAINING.md](FINISHED-AND-REMAINING.md) | OPTIONS — finished work and remaining tasks | 22,669 | fe5778025f9f |
+| [GEX-HYBRID-REVIEW.md](GEX-HYBRID-REVIEW.md) | GEX and ORB integration review, numerical failures, chart design and build acceptance tests | 28,579 | 7508515d74bf |
+| [GEX-OFFLINE.md](GEX-OFFLINE.md) | Indian GEX &#124; Offline foundation | 3,845 | ecde132f45a8 |
+| [INDIA.md](INDIA.md) | Dependencies, install steps and offline replay URLs | 4,609 | d3fb8e15bf86 |
+| [India.ps1](India.ps1) | Windows setup, verify, test, run, depthlens and research commands | 3,409 | 4e56ac135765 |
 | [LICENSE](LICENSE) | License terms and attribution | 1,112 | f61160539c2a |
 | [README.md](README.md) | OPTIONS - India quick start | 48,383 | 4a45a16f47d0 |
 | [build-dhan.mts](build-dhan.mts) | MTS · build dhan | 416 | 0471eee1ceec |
@@ -171,15 +187,17 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 |---|---|---:|---|
 | [backend/phase2/Cargo.lock](backend/phase2/Cargo.lock) | Pinned Rust dependency resolution | 13,986 | bb6e715fe90d |
 | [backend/phase2/Cargo.toml](backend/phase2/Cargo.toml) | TOML · Cargo | 56 | 9a3bbfaf939f |
-| [backend/phase2/contract-v2.ts](backend/phase2/contract-v2.ts) | Symbols · Unit, Scope, Instrument, Header | 4,676 | 7b1230b75bc7 |
+| [backend/phase2/contract-v2.ts](backend/phase2/contract-v2.ts) | Symbols · Unit, Scope, NullInt, Revision | 5,999 | 3f00a2eea140 |
 | [backend/phase2/crates/of-core/Cargo.toml](backend/phase2/crates/of-core/Cargo.toml) | TOML · Cargo | 436 | e0e6acdae608 |
 | [backend/phase2/crates/of-core/examples/parity.rs](backend/phase2/crates/of-core/examples/parity.rs) | RS · parity | 1,136 | 2505b911df43 |
 | [backend/phase2/crates/of-core/examples/phase25.rs](backend/phase2/crates/of-core/examples/phase25.rs) | RS · phase25 | 2,784 | 8889350f3096 |
-| [backend/phase2/crates/of-core/src/contract.rs](backend/phase2/crates/of-core/src/contract.rs) | Symbols · Instrument, Level, Order, Session | 12,600 | 4802a8952537 |
+| [backend/phase2/crates/of-core/examples/phase3.rs](backend/phase2/crates/of-core/examples/phase3.rs) | RS · phase3 | 5,971 | d4efdead9685 |
+| [backend/phase2/crates/of-core/src/contract.rs](backend/phase2/crates/of-core/src/contract.rs) | Symbols · Instrument, Level, Order, Session | 25,979 | cdd13cae316b |
 | [backend/phase2/crates/of-core/src/lib.rs](backend/phase2/crates/of-core/src/lib.rs) | Symbols · Tick, WirePrice, Retention, DecodedLevel | 10,457 | 1d0d91042467 |
 | [backend/phase2/crates/of-core/src/main.rs](backend/phase2/crates/of-core/src/main.rs) | RS · main | 1,112 | 87e203a45e85 |
-| [backend/phase2/crates/of-core/tests/acceptance.rs](backend/phase2/crates/of-core/tests/acceptance.rs) | RS · acceptance | 4,293 | 26970d9043a6 |
+| [backend/phase2/crates/of-core/tests/acceptance.rs](backend/phase2/crates/of-core/tests/acceptance.rs) | RS · acceptance | 5,227 | 8240bdef9603 |
 | [backend/phase2/crates/of-core/tests/corpus/v1.json](backend/phase2/crates/of-core/tests/corpus/v1.json) | JSON keys · book, level, tick, ordinal | 218 | c740fa0a367e |
+| [backend/phase2/phase3-adapters.ts](backend/phase2/phase3-adapters.ts) | Symbols · Recovery, Request, AdapterCapabilities, Sequenced | 6,854 | 081cb45f4e2a |
 
 [Contents](#contents)
 
@@ -187,6 +205,7 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 
 | Release path | Details | Bytes | Blob |
 |---|---|---:|---|
+| [backend/gex.ts](backend/gex.ts) | Symbols · Contract, Chain, calculateGex, readChain | 11,854 | 2b43db2f4b9d |
 | [backend/orb20.py](backend/orb20.py) | Optional ORB snapshot and history bridge for an external local service | 19,387 | 16c51e045377 |
 | [backend/phase1_batch.py](backend/phase1_batch.py) | Group commit for bursts already in memory. Acknowledge only after durable commit. | 1,628 | 2b1f69d94fc2 |
 | [backend/phase1_binary.py](backend/phase1_binary.py) | Offline frames to DepthLens Book input. One instance per subscription epoch. | 5,894 | 02beffba6a4d |
@@ -194,17 +213,17 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [backend/phase1_chart_server.py](backend/phase1_chart_server.py) | Read-only original LiquidityMapperFast host for sealed offline depth captures. | 5,422 | d081add0a106 |
 | [backend/phase1_depth_index.py](backend/phase1_depth_index.py) | Derived DepthLens-style DuckDB time/ordinal lookup over sealed raw Parquet. | 12,130 | 1a2c70b3b6dc |
 | [backend/phase1_index_instruments.py](backend/phase1_index_instruments.py) | Optional instrument.json for a sealed archive. CLI creates offline fixtures only. | 5,440 | f4905da92661 |
-| [backend/phase1_master.py](backend/phase1_master.py) | Phase 1. Explicit offline Dhan detailed master import and dated IST sessions. | 11,183 | b78aca21796e |
+| [backend/phase1_master.py](backend/phase1_master.py) | Phase 1. Explicit offline Dhan detailed master import and dated IST sessions. | 11,230 | 7b8443a7fedb |
 | [backend/phase1_packets.py](backend/phase1_packets.py) | Strict offline boundary for the copied Dhan FullDepth parser. No socket access. | 1,784 | a19f181cc010 |
 | [backend/phase1_provision.py](backend/phase1_provision.py) | Publish local reference pairs once per IST day, with no network or credential access. | 9,521 | 6ddfd88d88f8 |
 | [backend/phase1_raw.py](backend/phase1_raw.py) | Offline binary depth journal. No broker, HTTP or credential paths. | 19,894 | b632ae31f5d5 |
 | [backend/phase1_rules.mjs](backend/phase1_rules.mjs) | Headless simulation host for the chart rule interpreter | 6,267 | a27a3dc5622e |
 | [backend/phase1_store.py](backend/phase1_store.py) | Sealed sampled journal segments. All event payloads retain their evidence class. | 8,657 | 2ddecda37a8a |
-| [backend/phase1_sync.py](backend/phase1_sync.py) | Independent offline OHLC and classified tape. Plot at receipt, never before. | 2,954 | 762e5b067c1d |
-| [backend/phase1_sync_check.py](backend/phase1_sync_check.py) | Synthetic fixtures, independent OHLC and trade inputs. Offline only. | 5,374 | 0dea51068c0e |
-| [backend/phase23_adapter.py](backend/phase23_adapter.py) | Single-owner offline Dhan slot. No network, secrets or wall-clock reads. | 14,443 | 9624773134a4 |
+| [backend/phase1_sync.py](backend/phase1_sync.py) | Independent offline OHLC and classified tape. Plot at receipt, never before. | 2,808 | 6646e1e0b347 |
+| [backend/phase1_sync_check.py](backend/phase1_sync_check.py) | Synthetic fixtures, independent OHLC and trade inputs. Offline only. | 5,383 | d3902c1d6097 |
+| [backend/phase23_adapter.py](backend/phase23_adapter.py) | Single-owner offline Dhan slot. No network, secrets or wall-clock reads. | 14,645 | 869ebaa326bf |
 | [backend/phase23_check.py](backend/phase23_check.py) | Original application browser checks over an isolated local-only test service. | 2,344 | bef42c221d4e |
-| [backend/phase23_preview.py](backend/phase23_preview.py) | Isolated, credential-free Lane for the original chart. Uses synthetic data only. | 3,943 | 25266a220c06 |
+| [backend/phase23_preview.py](backend/phase23_preview.py) | Isolated, credential-free Lane for the original chart. Uses synthetic data only. | 4,566 | beeef06170ed |
 | [backend/phase23_slots.py](backend/phase23_slots.py) | Pure offline Dhan subscription planner and lifecycle intents. No token or I/O. | 7,792 | 8a0a84d2e6c7 |
 | [backend/phase23_wire.py](backend/phase23_wire.py) | Offline Dhan VenueAdapter. One instance per endpoint and subscription epoch. | 5,926 | 5b4afa4ad53e |
 | [backend/phase24_check.py](backend/phase24_check.py) | Replay only on loopback, using the original compiled LiquidityMapperFast UI. | 1,391 | d78b16e6a45b |
@@ -217,18 +236,21 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [backend/phase25_alerts.py](backend/phase25_alerts.py) | Bounded, isolated replay of synthetic decisions. Never dispatches alerts. | 5,139 | 0847e3197b60 |
 | [backend/phase25_check.py](backend/phase25_check.py) | Offline parity gate for full input and retained replay. No broker endpoints. | 4,963 | b9793e0057c4 |
 | [backend/phase25_clock.py](backend/phase25_clock.py) | Single-consumer replay pacing. Controls may run on other threads. | 4,018 | c886bafdd0be |
-| [backend/phase25_engine.py](backend/phase25_engine.py) | Isolated offline evaluation. Sealed raw input remains the source of truth. | 7,954 | 98559e89a6ed |
+| [backend/phase25_engine.py](backend/phase25_engine.py) | Isolated offline evaluation. Sealed raw input remains the source of truth. | 8,092 | 3eaa76d21c56 |
 | [backend/phase25_order.py](backend/phase25_order.py) | Single-subscription deterministic replay. Never consult the replay machine clock. | 9,848 | ba50c515dc3b |
-| [backend/phase25_ring.py](backend/phase25_ring.py) | Bounded per-projection distribution. Cursors refer to published books only. | 6,776 | 4d970089265b |
+| [backend/phase25_ring.py](backend/phase25_ring.py) | Bounded per-projection distribution. Cursors refer to published books only. | 7,578 | 3b58e75638bf |
 | [backend/phase25_run.py](backend/phase25_run.py) | Build the replay fixture and run the projection and rule engine | 6,673 | 506daaf1c931 |
-| [backend/phase25_transport.py](backend/phase25_transport.py) | Offline, single-ring binary WebSocket. One outstanding frame per client. | 6,762 | cfd01b7f5ee8 |
-| [backend/phase26_bench.py](backend/phase26_bench.py) | Measure browser pacing and memory with deterministic depth input | 8,441 | 5ee5cdf32ff5 |
-| [backend/phase26_check.py](backend/phase26_check.py) | Browser checks for top-20 parity, seek, midpoint and GIF export | 6,140 | 40507eb56c45 |
+| [backend/phase25_transport.py](backend/phase25_transport.py) | Offline, single-ring binary WebSocket. One outstanding frame per client. | 8,448 | 2513bf1baa02 |
+| [backend/phase26_bench.py](backend/phase26_bench.py) | Measure browser pacing and memory with deterministic depth input | 14,448 | 69771a17b8e8 |
+| [backend/phase26_check.py](backend/phase26_check.py) | Browser checks for top-20 parity, seek, midpoint and GIF export | 10,162 | 8a8a67c65f50 |
 | [backend/phase26_gpu.py](backend/phase26_gpu.py) | Browser renderer parity, context recovery and isolated sparse upload microbenchmark. | 5,802 | 59d34485af1b |
-| [backend/phase26_server.py](backend/phase26_server.py) | Launch the original UI on loopback with synthetic RAM and retained WebSocket feeds | 2,421 | 62b2c3f63966 |
+| [backend/phase26_server.py](backend/phase26_server.py) | Launch the original UI on loopback with synthetic RAM and retained WebSocket feeds | 9,613 | 5001850734ea |
 | [backend/phase2_depth.py](backend/phase2_depth.py) | Offline retention policy. Validate the whole side before discarding deeper levels. | 2,432 | 6aa219e4e03f |
-| [backend/phase2_preview.py](backend/phase2_preview.py) | Offline original LMF chart. Full display is ephemeral. Disk replay comes from DuckDB. | 4,534 | 54af3e0de9e1 |
-| [backend/phase2_verify.py](backend/phase2_verify.py) | Offline retention regression. No broker or original recorder. All opt-in examples are disposable. | 7,464 | cc7d811468d1 |
+| [backend/phase2_preview.py](backend/phase2_preview.py) | Offline original LMF chart. Full display is ephemeral. Disk replay comes from DuckDB. | 6,807 | 24d066ca9861 |
+| [backend/phase2_verify.py](backend/phase2_verify.py) | Offline retention regression. No broker or original recorder. All opt-in examples are disposable. | 7,747 | 54f86294bd0f |
+| [backend/phase3_check.py](backend/phase3_check.py) | Synthetic-only original chart and temporary Parquet conformance. | 5,244 | 146c588941a1 |
+| [backend/phase3_contract.py](backend/phase3_contract.py) | Offline v2 bridge. Native depth sizes are never implicitly shares or lots. | 9,487 | 20bc9e091e93 |
+| [backend/phase3_store.py](backend/phase3_store.py) | Offline v2 exchange bundles. No migration or writes to a capture. | 23,815 | 193f55088fb7 |
 | [backend/recorded_depth.py](backend/recorded_depth.py) | Read-only historical order books from isolated, single-instrument recorder copies. | 7,244 | f3f98e0971a7 |
 | [backend/requirements.txt](backend/requirements.txt) | Pinned Windows Python environment | 425 | 7f8fc5f52910 |
 | [backend/test_orb20.py](backend/test_orb20.py) | Symbols · sample, run | 5,840 | bcfb9303e687 |
@@ -246,7 +268,9 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [backend/test_phase25_engine.py](backend/test_phase25_engine.py) | Independent regression fixtures for retained projections and failure boundaries. | 3,136 | 91e54f0abc01 |
 | [backend/test_phase25_order.py](backend/test_phase25_order.py) | Clock invariants on fully synthetic streams. | 3,130 | a2ea6298c4c6 |
 | [backend/test_phase25_ring.py](backend/test_phase25_ring.py) | Symbols · book, Join | 4,065 | 5d6ed40cf0bb |
-| [backend/test_phase25_transport.py](backend/test_phase25_transport.py) | Symbols · service, Transport | 3,134 | ffd186913062 |
+| [backend/test_phase25_transport.py](backend/test_phase25_transport.py) | Symbols · service, Transport | 3,549 | 9f56904c45d7 |
+| [backend/test_phase31_instruments.py](backend/test_phase31_instruments.py) | Phase 3.2 dynamic Indian-contract conformance. Synthetic data only. | 8,374 | f67567e31b22 |
+| [backend/test_phase3_contract.py](backend/test_phase3_contract.py) | Conformance using generated packets, never live data. Requires the offline phase3 example. | 13,053 | 6ffdeb50d0ce |
 
 [Contents](#contents)
 
@@ -277,10 +301,10 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | Release path | Details | Bytes | Blob |
 |---|---|---:|---|
 | [docs/apparent-framerate.md](docs/apparent-framerate.md) | Smoother motion without inventing data | 2,628 | d5a7165594d2 |
-| [docs/architecture.md](docs/architecture.md) | Architecture | 7,816 | 3f1d237d727d |
+| [docs/architecture.md](docs/architecture.md) | Architecture | 12,586 | 6c0ebf440c24 |
 | [docs/coins.md](docs/coins.md) | Coins other than BTC | 7,030 | f809b376ff17 |
 | [docs/deployment.md](docs/deployment.md) | Putting it on the web | 16,360 | 511754f1cd30 |
-| [docs/fable/PLAN.md](docs/fable/PLAN.md) | OPTIONS integration plan | 3,879 | 6b4fd176ac4b |
+| [docs/fable/PLAN.md](docs/fable/PLAN.md) | OPTIONS integration plan | 15,156 | 792a8f2a4259 |
 | [docs/guides/img/d1-layouts.png](docs/guides/img/d1-layouts.png) | Asset · d1-layouts | 160,097 | 009f315f0655 |
 | [docs/guides/img/d2-layouts-bottom.png](docs/guides/img/d2-layouts-bottom.png) | Asset · d2-layouts-bottom | 174,005 | bbd77665a7ec |
 | [docs/guides/img/d3-backup.png](docs/guides/img/d3-backup.png) | Asset · d3-backup | 44,782 | f4719a034797 |
@@ -346,6 +370,7 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [scripts/coins.mts](scripts/coins.mts) | MTS · coins | 2,642 | 27693172bb69 |
 | [scripts/diagnose-binance-live-latency.mts](scripts/diagnose-binance-live-latency.mts) | MTS · diagnose binance live latency | 5,083 | 0f17663ba35c |
 | [scripts/diagnose-public-products.mts](scripts/diagnose-public-products.mts) | MTS · diagnose public products | 2,468 | 0ffa2d9a52b1 |
+| [scripts/gex.mts](scripts/gex.mts) | MTS · gex | 956 | b49bf3a6d40a |
 | [scripts/hyperliquid-public-reconnect-smoke.mts](scripts/hyperliquid-public-reconnect-smoke.mts) | Symbols · InertSocket | 11,789 | 9c6ee6859019 |
 | [scripts/i18n-guide.mts](scripts/i18n-guide.mts) | MTS · i18n guide | 1,052 | ac1a9994bed8 |
 | [scripts/i18n-keys.mts](scripts/i18n-keys.mts) | Symbols · appRoot, Source, sources, keysInSource | 3,809 | f5d692214b56 |
@@ -449,12 +474,12 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [src/app/book-markets.ts](src/app/book-markets.ts) | Symbols · BookMarkets, readBookMarkets, bookPickOf, bookIds | 9,175 | 9a7f531f97f4 |
 | [src/app/boot.ts](src/app/boot.ts) | TS · boot | 1,094 | 1bfc1fe80e40 |
 | [src/app/browser-source.ts](src/app/browser-source.ts) | Symbols · BLOCKED_TEXT, keptChoice, toEntry, BrowserSource | 37,613 | b555edf91c63 |
-| [src/app/browser/feeds.worker.ts](src/app/browser/feeds.worker.ts) | Symbols · LateHours | 29,426 | 78ad57db2b7d |
+| [src/app/browser/feeds.worker.ts](src/app/browser/feeds.worker.ts) | Symbols · LateHours | 29,575 | 22372330073f |
 | [src/app/browser/history-import.ts](src/app/browser/history-import.ts) | Symbols · flowRowsOnly, ImportOptions, LatestAnswer, readLatest | 19,898 | 04720c68e764 |
 | [src/app/browser/idb.ts](src/app/browser/idb.ts) | Symbols · importedMark, staleMark, RecordingEvents, RecordingsHead | 56,481 | 17b2f62e4b53 |
 | [src/app/browser/levels-frame.ts](src/app/browser/levels-frame.ts) | Symbols · frameOf | 1,437 | 24356d66d389 |
 | [src/app/browser/ls-store.ts](src/app/browser/ls-store.ts) | Symbols · LS_IDB_NAME, LS_IDB_MAX_SERIES, LS_SHOWN_MAX_POINTS, StoredSeries | 9,719 | 7110330d1adb |
-| [src/app/browser/phase26-feed.ts](src/app/browser/phase26-feed.ts) | Worker WebSocket reception, transferable buffers and acknowledgements | 1,701 | 9a701a3ec2ba |
+| [src/app/browser/phase26-feed.ts](src/app/browser/phase26-feed.ts) | Worker WebSocket reception, transferable buffers and acknowledgements | 5,970 | 1a2342193e16 |
 | [src/app/browser/protocol.ts](src/app/browser/protocol.ts) | Symbols · RpcCall, RpcResult, FeedsIn, FeedsOut | 8,635 | cb3ac76ee8d1 |
 | [src/app/browser/waits.ts](src/app/browser/waits.ts) | Symbols · HISTORY_WAITS, PREVIEW_MS, waitOf | 1,691 | 21a0508e7736 |
 | [src/app/candle-colours-panel.ts](src/app/candle-colours-panel.ts) | Symbols · buildCandleColorsPanel | 8,224 | 5b69092e7b3b |
@@ -531,9 +556,9 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [src/app/depth-zone.ts](src/app/depth-zone.ts) | Symbols · ZoneSide, DepthZone, LevelsSnapshot, stripeRing | 11,601 | f7762e4b4fe3 |
 | [src/app/device.ts](src/app/device.ts) | Symbols · LayoutMode, PHONE_MAX_WIDTH, LANDSCAPE_MAX_HEIGHT, TABLET_MAX_WIDTH | 5,573 | fa4b07bbd611 |
 | [src/app/dhan-analytics.ts](src/app/dhan-analytics.ts) | Symbols · Observation, period, tickPrice, ClassifiedTrade | 4,621 | 3575498bd485 |
-| [src/app/dhan-evidence.ts](src/app/dhan-evidence.ts) | Symbols · recordedEvidence | 4,539 | 15877c661cff |
+| [src/app/dhan-evidence.ts](src/app/dhan-evidence.ts) | Symbols · recordedEvidence | 5,208 | 971597e2164b |
 | [src/app/dhan-history.ts](src/app/dhan-history.ts) | Symbols · mergeHistory | 2,813 | 42053e7a84a9 |
-| [src/app/dhan-source.ts](src/app/dhan-source.ts) | Connect Dhan, ORB and archive sources to the original chart and controls | 38,189 | 00ff24e259e3 |
+| [src/app/dhan-source.ts](src/app/dhan-source.ts) | Connect Dhan, ORB and archive sources to the original chart and controls | 46,732 | 9ab5f8fa8313 |
 | [src/app/dock.ts](src/app/dock.ts) | Symbols · DockTab, TabNeeds, DOCK_TABS, Axis | 17,399 | 706759cde9cd |
 | [src/app/dom.ts](src/app/dom.ts) | Symbols · el, setHidden | 1,055 | 091c521029be |
 | [src/app/drag.ts](src/app/drag.ts) | Symbols · DragOptions, Draggable, makeDraggable | 6,568 | 108410ea7b1a |
@@ -594,7 +619,7 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [src/app/heatmap/canvas.ts](src/app/heatmap/canvas.ts) | Symbols · heatRenderer, HeatCanvas, heatPlacement, shade | 15,948 | b9e8ecd48b93 |
 | [src/app/heatmap/cell-menu.ts](src/app/heatmap/cell-menu.ts) | Symbols · MenuPlace, cellMenuItems, menuFooter, menuTitle | 6,827 | d1bd68519125 |
 | [src/app/heatmap/coins.ts](src/app/heatmap/coins.ts) | Symbols · gridRowPrice, gridInCoins, rasterFloor | 2,188 | b29e4058d043 |
-| [src/app/heatmap/dirty-textures.ts](src/app/heatmap/dirty-textures.ts) | Symbols · DirtyTextures | 2,576 | d5b85af92bb5 |
+| [src/app/heatmap/dirty-textures.ts](src/app/heatmap/dirty-textures.ts) | Symbols · DirtyTextures | 2,865 | be9272729922 |
 | [src/app/heatmap/gl-build.ts](src/app/heatmap/gl-build.ts) | Symbols · Building, startProgram, built, uniforms | 3,581 | 650c951d4f2b |
 | [src/app/heatmap/gl.ts](src/app/heatmap/gl.ts) | Symbols · Bounds, HeatStyle, BookGlow, BookLevels | 18,549 | 00adfaefef92 |
 | [src/app/heatmap/index.ts](src/app/heatmap/index.ts) | TS · index | 784 | 2fb13cf8998e |
@@ -612,7 +637,7 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [src/app/hl-split.ts](src/app/hl-split.ts) | Symbols · HlSplit, HlUnit, HL_SPLITS, HL_UNITS | 1,637 | ee6a1c5ac65b |
 | [src/app/hover-rows.ts](src/app/hover-rows.ts) | Symbols · ROW_HOLD_MS, Held, wholeShares, DepthRow | 23,044 | c51c8ba0eddd |
 | [src/app/hovercard.ts](src/app/hovercard.ts) | Symbols · CARD_GAP, placeCard, HoverCard | 3,780 | ca24e1a9ce10 |
-| [src/app/hub.ts](src/app/hub.ts) | Symbols · TIMEFRAMES, askedSpan, RasterScale, RasterResult | 181,574 | 103a3b30d8c8 |
+| [src/app/hub.ts](src/app/hub.ts) | Symbols · TIMEFRAMES, askedSpan, RasterScale, RasterResult | 181,858 | 1a502899ade4 |
 | [src/app/i18n-load.ts](src/app/i18n-load.ts) | Symbols · loadLanguage | 1,416 | 360115d224f3 |
 | [src/app/i18n.ts](src/app/i18n.ts) | Symbols · Entry, Pack, Params, Language | 6,054 | 3d3ff4d760a2 |
 | [src/app/i18n/de.json](src/app/i18n/de.json) | Translation catalog · de | 724,273 | 5587e19587ba |
@@ -827,7 +852,7 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [src/app/panes/footprint.ts](src/app/panes/footprint.ts) | Symbols · validStats, readBar, venueOrderOf, FOOTPRINT_POLICY | 50,286 | ca8e90bf5579 |
 | [src/app/panes/funding-pane.ts](src/app/panes/funding-pane.ts) | Symbols · markHour, reachSpan, rateText, rateTicks | 56,582 | 6c36407365e3 |
 | [src/app/panes/go-to.ts](src/app/panes/go-to.ts) | Symbols · GO_TO_PAD, CENTER_PRICE_SPAN_MIN, CENTER_PRICE_SPAN_MAX, CENTER_PRICE_SPAN_DEFAULT | 5,458 | 12309cbd132e |
-| [src/app/panes/heat-pane.ts](src/app/panes/heat-pane.ts) | Symbols · PROFILE_STRIP_W, setCompactGutters, tradedShown, sideColumns | 667,112 | 4982e026d792 |
+| [src/app/panes/heat-pane.ts](src/app/panes/heat-pane.ts) | Symbols · PROFILE_STRIP_W, setCompactGutters, tradedShown, sideColumns | 667,299 | 9f6619b9a07c |
 | [src/app/panes/heat-zoom.ts](src/app/panes/heat-zoom.ts) | Symbols · MapRegion, regionAt, wheelAxes, holdPixel | 16,110 | 0165cec6cec2 |
 | [src/app/panes/ladder-cue-layer.ts](src/app/panes/ladder-cue-layer.ts) | Symbols · CUE_FLOOR_USD, CONTACT_MIN_USD, CueHost, CueLayout | 17,145 | 4782fede23ea |
 | [src/app/panes/ladder-cue-paint.ts](src/app/panes/ladder-cue-paint.ts) | Symbols · Box, WASH_UP, cueBox, markBox | 11,430 | e4c6ecd45716 |
@@ -984,8 +1009,8 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [src/app/range/stats.ts](src/app/range/stats.ts) | Symbols · RangeInput, ProfileBar, StackPart, GridItem | 51,322 | 998580641ab4 |
 | [src/app/range/tool.ts](src/app/range/tool.ts) | Symbols · LineList, RangeLead, RangePoint, RangeTool | 38,279 | f9132be91eb5 |
 | [src/app/recorded-coins.ts](src/app/recorded-coins.ts) | Symbols · RECORDED_COINS | 651 | af76c604bae0 |
-| [src/app/replay/bar.ts](src/app/replay/bar.ts) | Symbols · ReplayBar | 4,476 | 6003aa0e0eff |
-| [src/app/replay/clock.ts](src/app/replay/clock.ts) | Symbols · REPLAY_SPEEDS, ReplaySpeed, ReplayView, useClocks | 4,684 | ebf36e6da751 |
+| [src/app/replay/bar.ts](src/app/replay/bar.ts) | Symbols · ReplayBar | 4,465 | ddf8bdcf1cfb |
+| [src/app/replay/clock.ts](src/app/replay/clock.ts) | Symbols · REPLAY_SPEEDS, ReplaySpeed, ReplayView, useClocks | 4,703 | 09b834adf987 |
 | [src/app/run-local/button.ts](src/app/run-local/button.ts) | Symbols · RunLocalButton | 2,162 | c0a1e79c6cf2 |
 | [src/app/run-local/panel.ts](src/app/run-local/panel.ts) | Symbols · RunLocalContext, buildRunLocal | 7,071 | 6d16ba13bebc |
 | [src/app/run-local/parts.ts](src/app/run-local/parts.ts) | Symbols · confirm, selectText, asEnglish, commandCode | 3,035 | 3b3b1914636c |
@@ -1052,12 +1077,12 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [src/app/sound/panel.ts](src/app/sound/panel.ts) | Symbols · liqSoundRows, buildSoundPanel, PanelSwitch, panelSwitchOn | 17,782 | 76263c449230 |
 | [src/app/sound/rules.ts](src/app/sound/rules.ts) | Symbols · Tier, PanelSounds, DEFAULT_PANEL_SOUNDS, DEPTH_RANGES | 18,773 | f25eecfbbefb |
 | [src/app/sound/sounds.ts](src/app/sound/sounds.ts) | Symbols · SoundLogEntry, Sounds | 10,063 | ae94dd3aa82b |
-| [src/app/source.ts](src/app/source.ts) | Symbols · BootstrapState, TickMessage, LayersMessage, PrintsMessage | 19,388 | 8fad62ea9ba6 |
+| [src/app/source.ts](src/app/source.ts) | Symbols · BootstrapState, TickMessage, LayersMessage, PrintsMessage | 19,499 | 9cf95fff91e3 |
 | [src/app/stat-options.ts](src/app/stat-options.ts) | Symbols · StatOptions, StatGroupId, STAT_GROUP_IDS, DEFAULT_STAT_OPTIONS | 4,019 | 628de2689d55 |
 | [src/app/status-leads.ts](src/app/status-leads.ts) | Symbols · leadWords, StatusLeads | 2,871 | 744973665b07 |
 | [src/app/statusbar.ts](src/app/statusbar.ts) | Symbols · STALE_PRICE_MS, venueSummary, age, SavingInfo | 12,521 | 2e101fce71f5 |
 | [src/app/store.ts](src/app/store.ts) | Symbols · Layer, AVAILABLE_LAYERS, LadderMode, LadderShow | 61,819 | 109b018841bc |
-| [src/app/strong-sr.ts](src/app/strong-sr.ts) | Symbols · Detector, strong, mountStrong, clearStrong | 6,039 | 795e03b76bb9 |
+| [src/app/strong-sr.ts](src/app/strong-sr.ts) | Symbols · Detector, strong, mountStrong, clearStrong | 6,159 | eb11051cf58e |
 | [src/app/studio-glass.ts](src/app/studio-glass.ts) | Symbols · TAKE_MS, SheetLook, sheetOf, StudioGlass | 12,838 | 06234e100574 |
 | [src/app/styles.css](src/app/styles.css) | CSS · styles | 249,465 | 0144cd16d0ea |
 | [src/app/tab-title.ts](src/app/tab-title.ts) | Symbols · TabQuote, tabQuote, tabTitle, iconCandle | 7,253 | 7ad63c174e8b |
@@ -1306,7 +1331,7 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [src/shared/oi-profile.ts](src/shared/oi-profile.ts) | Symbols · OI_GAP_MS, inverseOiId, oiInstrument, OiProfileAnswer | 5,003 | cc39bfbe377a |
 | [src/shared/oi-sides.ts](src/shared/oi-sides.ts) | Symbols · hyperliquidOneSide, oneSidedReading | 1,620 | 475e9e612101 |
 | [src/shared/orders.ts](src/shared/orders.ts) | Symbols · FillLike, MarketOrder, ORDER_QUIET_MS, venueOrderKey | 6,042 | c9c3f10ae821 |
-| [src/shared/phase26.ts](src/shared/phase26.ts) | Validate and decode binary keyframes and deltas | 5,448 | ff9f33e2b1d9 |
+| [src/shared/phase26.ts](src/shared/phase26.ts) | Validate and decode binary keyframes and deltas | 11,382 | c0d0fa1f4d98 |
 | [src/shared/price-history.ts](src/shared/price-history.ts) | Symbols · PriceHistoryAnswer, PriceTarget, PRICE_QUERY_BARS, PRICE_TIMEFRAMES | 12,383 | 22df5c5f19d5 |
 | [src/shared/print-sums.ts](src/shared/print-sums.ts) | Symbols · WHALE_BANDS_USD, SumRow, PrintSumsAnswer, SummedPrint | 4,279 | 41eda9c6c72d |
 | [src/shared/prints.ts](src/shared/prints.ts) | Symbols · Print, WirePrint, PrintRow, PrintsOnly | 21,636 | 65cc66c710df |
@@ -1689,6 +1714,7 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [tests/gateio-live-feeds.test.mts](tests/gateio-live-feeds.test.mts) | Test · Gate.io live depth subscribes, registers a contract market, and feeds the grouped-book state | 4,429 | 6ae7b9e429ed |
 | [tests/gateio-manager-matrix.test.mts](tests/gateio-manager-matrix.test.mts) | Test · Gate.io manager requires a matching success acknowledgement and handles JSON/Buffer pong frames | 6,984 | ec8e04aa59e2 |
 | [tests/gateio.test.mts](tests/gateio.test.mts) | Test · Gate.io USDT futures descriptors use bounded public order-book endpoints | 4,756 | 59099612a0e7 |
+| [tests/gex.test.mts](tests/gex.test.mts) | Test · near-expiry pair hidden inside one coarse interval | 5,238 | 824df1b987ce |
 | [tests/gif-decode.mts](tests/gif-decode.mts) | Symbols · DecodedFrame, DecodedGif, lzwDecode, decodeGif | 6,013 | 615b08f85f4a |
 | [tests/go-to.test.mts](tests/go-to.test.mts) | Test · positionSpot | 8,029 | 38b4beafee49 |
 | [tests/heat-canvas.test.mts](tests/heat-canvas.test.mts) | Test · a cell is shaded as the shader leaves it on its canvas: colour times alpha, at alpha squared | 16,169 | cf106956a8c6 |
@@ -1773,6 +1799,8 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [tests/pane-frames.test.mts](tests/pane-frames.test.mts) | Test · the panes draw in turns: what does not fit the frame waits for the next, keeping its place (2026-12-04) | 6,573 | 439e646ddb61 |
 | [tests/pane-table.test.mts](tests/pane-table.test.mts) | Test · a table goes beside the plot where it has the room, the last columns going first, and on a… | 121,141 | 308777bdd4d0 |
 | [tests/phase26.test.mts](tests/phase26.test.mts) | Test · Python key, chained deltas, deletion, no-op and exact nanoseconds | 2,753 | 20324104346e |
+| [tests/phase3-adapters.test.mts](tests/phase3-adapters.test.mts) | Test · capabilities deny padded depths and unsupported semantics | 4,076 | 9fcf12216e35 |
+| [tests/phase3-columns.test.mts](tests/phase3-columns.test.mts) | Test · exact positions and short ladders survive projection without padding | 2,935 | 6d74598cae32 |
 | [tests/phemex-manager-matrix.test.mts](tests/phemex-manager-matrix.test.mts) | Test · Phemex descriptors and normalizers preserve scaled spot contracts | 11,545 | 12d134f73c8c |
 | [tests/plus-browser-double.mts](tests/plus-browser-double.mts) | Symbols · HOUR, API, OPEN_WAIT_MS, passOf | 5,419 | e23911f35daf |
 | [tests/plus-db-fake.mts](tests/plus-db-fake.mts) | Symbols · RequestInfo, Hold, FakeRequest, FakeOpenRequest | 18,103 | b73809718c10 |
@@ -1821,7 +1849,7 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 | [tests/realtime.test.mts](tests/realtime.test.mts) | Test · priority mark slot precedes a pending state and merges bounded crossings | 9,230 | 66335b644250 |
 | [tests/recorder-read-back.test.mts](tests/recorder-read-back.test.mts) | Test · reading depth back gives every answer that holding the week gave, across the edge of what memory… | 55,018 | cd2a49209ac0 |
 | [tests/recording-review.test.mts](tests/recording-review.test.mts) | Test · flow: closing writes the minute that is still open, and a recorder that starts in that minute carries… | 16,438 | c727f7994c18 |
-| [tests/replay.test.mts](tests/replay.test.mts) | Test · the replay clock: runs at its speed, holds while paused, keeps its moment across a speed change,… | 3,729 | 9eda11b55de9 |
+| [tests/replay.test.mts](tests/replay.test.mts) | Test · the replay clock: runs at its speed, holds while paused, keeps its moment across a speed change,… | 4,108 | 10271938c7d1 |
 | [tests/request-guard.test.mts](tests/request-guard.test.mts) | Test · host names are read from the Host header without port or brackets | 8,312 | de9bb1041cdb |
 | [tests/required-public-family-manager.test.mts](tests/required-public-family-manager.test.mts) | Test · COIN-M candles/trades/OI/history use verified metadata and an observed mark price | 20,941 | d08048a0564e |
 | [tests/rest-retry.test.mts](tests/rest-retry.test.mts) | Test · REST coordinator shares one in-flight request by venue and request key | 5,931 | 3cdc86feb502 |
@@ -1920,6 +1948,6 @@ Sizes are Git blob bytes. IDs are the first 12 characters of the Git blob hash. 
 
 | Release path | Details | Bytes | Blob |
 |---|---|---:|---|
-| [work/options_fileindex.py](work/options_fileindex.py) | Rebuild the GitHub OPTIONS index from staged files and check document links. | 8,660 | 30b2791f8a93 |
+| [work/options_fileindex.py](work/options_fileindex.py) | Rebuild the GitHub OPTIONS index from staged files and check document links. | 10,189 | 3f42196f245d |
 
 [Contents](#contents)

@@ -7,19 +7,35 @@ import json
 import math
 import re
 import struct
+import zlib
 from contextlib import suppress
 from threading import BoundedSemaphore
 
 from fastapi import WebSocket, WebSocketDisconnect
 from phase25_clock import ReplayClock
-from phase25_ring import Frame, Ring, Stream, ResyncRequired, number
+from phase25_ring import Frame, Provenance, Ring, Stream, ResyncRequired, number
 
 # Little-endian length, JSON metadata, zero fill to 8 bytes, BK1K/BK1D.
 # 64-bit ordinals and timestamps are decimal strings for browser precision.
-def pack(f):
+def _metadata(f):
     s=f.stream
     meta=[1,s.stream,s.market,str(s.epoch),s.revision,str(s.generation),s.tick,
           str(f.seq),str(f.base),str(f.stamp),f.kind]
+    if f.provenance is not None:
+        p=f.provenance
+        fields=[str(p.archive_ordinal),str(p.book_subindex),
+                None if p.wire_subindex is None else str(p.wire_subindex),
+                None if p.source_seq is None else str(p.source_seq)]
+        # This CRC covers every metadata field, including provenance. The
+        # existing payload CRC continues to cover the canonical book chain.
+        header=json.dumps([*meta[1:],*fields],separators=(',',':')).encode('ascii')
+        fields.append(f'{zlib.crc32(header)&0xffffffff:08x}')
+        meta.append(fields)
+    return meta
+
+
+def pack(f):
+    meta=_metadata(f)
     h=json.dumps(meta,separators=(',',':')).encode()
     return struct.pack('<I',len(h))+h+bytes(-(4+len(h))%8)+f.payload
 
@@ -29,10 +45,24 @@ def unpack(raw):
     n=4+struct.unpack_from('<I',raw)[0]
     offset=n+(-n)%8
     if not 12<=len(raw)-offset<=6812 or any(raw[n:offset]):raise ValueError('frame length')
-    v,source,market,epoch,revision,generation,tick,seq,base,stamp,kind=json.loads(raw[4:n])
+    meta=json.loads(raw[4:n])
+    if type(meta) is not list or len(meta) not in (11,12):raise ValueError('schema')
+    v,source,market,epoch,revision,generation,tick,seq,base,stamp,kind=meta[:11]
     if v!=1 or kind not in ('key','delta'):raise ValueError('schema')
     s=Stream(source,market,int(epoch),revision,int(generation),tick)
-    f=Frame(s,number(int(seq),1),number(int(base)),number(int(stamp)),kind,raw[offset:])
+    provenance=None
+    if len(meta)==12:
+        fields=meta[11]
+        if (type(fields) is not list or len(fields)!=5 or
+                not all(type(v) is str for v in (fields[0],fields[1],fields[4])) or
+                any(v is not None and type(v) is not str for v in fields[2:4]) or
+                not re.fullmatch(r'[0-9a-f]{8}',fields[4])):raise ValueError('provenance')
+        header=json.dumps([*meta[1:11],*fields[:4]],separators=(',',':')).encode('ascii')
+        if f'{zlib.crc32(header)&0xffffffff:08x}'!=fields[4]:raise ValueError('provenance checksum')
+        provenance=Provenance(number(int(fields[0]),1),number(int(fields[1])),
+                              None if fields[2] is None else number(int(fields[2])),
+                              None if fields[3] is None else number(int(fields[3])))
+    f=Frame(s,number(int(seq),1),number(int(base)),number(int(stamp)),kind,raw[offset:],provenance)
     if pack(f)!=raw:raise ValueError('noncanonical metadata')
     return f
 
@@ -47,7 +77,7 @@ def local(ws):
             and int(hosts[0].partition(':')[2] or 80)<=65535)
 
 
-def mount(app,ring,*,sab=False,max_bytes=4<<20,timeout=5,clients=16):
+def mount(app,ring,*,sab=False,max_bytes=4<<20,timeout=5,clients=16,serialize=pack,measure=None):
     if not isinstance(ring,Ring) or type(sab)!=bool:raise ValueError('ring or mode')
     if number(max_bytes,1)>4<<20 or number(clients,1)>256:raise ValueError('budget')
     if type(timeout) not in (int,float) or not math.isfinite(timeout) or not 0<timeout<=60:
@@ -79,7 +109,7 @@ def mount(app,ring,*,sab=False,max_bytes=4<<20,timeout=5,clients=16):
                     # shared ring owns the bytes. Charge the whole unsent lag.
                     charge=0
                     for f in frames:
-                        charge+=len(pack(f))
+                        charge+=len(serialize(f)) if measure is None else number(measure(f),1)
                         if charge>max_bytes:
                             raise ResyncRequired('BackpressureDrop',[(cursor+1,frames[-1].seq)])
                     return frames[0]
@@ -102,7 +132,7 @@ def mount(app,ring,*,sab=False,max_bytes=4<<20,timeout=5,clients=16):
                     try:await asyncio.to_thread(clock.wait,event)
                     finally:
                         if asyncio.current_task().cancelling():clock.seek()
-                raw=pack(f)
+                raw=serialize(f)
                 if len(raw)>max_bytes:
                     raise ResyncRequired('BackpressureDrop',[(f.seq,f.seq)])
                 await send(raw)

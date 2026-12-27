@@ -9,7 +9,7 @@ import { t } from './i18n.ts';
 
 type Tape = ClassifiedTrade & {sourceTimestamp:number; price:number; notionalUsd:number};
 type Input = {bars: number[][]; trades: {id:string; price:number; quantity:number; side:'buy'|'sell'; is_estimated:boolean; received:number; exchange:number}[]};
-export function recordedEvidence(input:Input, id:string, tick:number, now:()=>number, first:number, estimated:boolean, anchor:HTMLElement, horizon=now()){
+export function recordedEvidence(input:Input, id:string, tick:number, now:()=>number, first:number, estimated:boolean, anchor:HTMLElement, horizon=now(),strict=false){
   if(!Array.isArray(input.bars)||!Array.isArray(input.trades))throw Error('Missing evidence');
   let last=-1;
   for(const b of input.bars){
@@ -29,12 +29,19 @@ export function recordedEvidence(input:Input, id:string, tick:number, now:()=>nu
       price,side:r.side,is_estimated:r.is_estimated};
   });
   const trades=all.filter(r=>r.is_estimated===estimated);
-  const {fp}=evidenceLane([],estimated,now);
-  const flow=new FlowRecorder(null,now);
+  // Receipt times lack a cross-channel ordinal. Only a later millisecond proves availability.
+  const readyAt=(stamp:number,at:number)=>strict?stamp<Math.floor(at):stamp<=at;
+  let {fp}=evidenceLane([],estimated,now);
+  let flow=new FlowRecorder(null,now);
   let cursor=0;
   function advance(at:number){
+    if(strict&&cursor&&!readyAt(trades[cursor-1]!.sourceTimestamp,at)){
+      fp=evidenceLane([],estimated,now).fp;
+      flow=new FlowRecorder(null,now);
+      cursor=0;
+    }
     const start=cursor;
-    while(cursor<trades.length&&trades[cursor]!.sourceTimestamp<=at)cursor++;
+    while(cursor<trades.length&&readyAt(trades[cursor]!.sourceTimestamp,at))cursor++;
     if(cursor===start)return;
     const ready=trades.slice(start,cursor);
     fp.ingest(ready);flow.ingest(ready);
@@ -50,17 +57,18 @@ export function recordedEvidence(input:Input, id:string, tick:number, now:()=>nu
   anchor.before(select);
   anchor.parentElement!.append(status);
   anchor.parentElement!.style.height='110px';document.getElementById('app')!.style.height='calc(100dvh - 110px)';
-  const minutes=(at:number)=>input.bars.filter(b=>b[6]!<=at);
+  const minutes=(at:number)=>input.bars.filter(b=>readyAt(b[6]!,at));
   const candles=(tf:string,from:number,to:number,at:number)=>mergeHistory(minutes(at),[],tf,from,to,at);
   function display(at:number){
     const b=minutes(at).at(-1);
     const msg=b?new Date(b[0]!).toLocaleTimeString('en-GB',{timeZone:'+05:30'})+' IST '+b.slice(1,5).join(' / '):t('Unavailable');
     const title=document.createElement('span');title.textContent=t('OHLC')+' 1m · '+msg;
+    if(strict&&all.some(r=>r.sourceTimestamp===Math.floor(at)))title.textContent+=' · '+t('Same-ms trades pending');
     status.replaceChildren(title);
     for(const flag of [false,true]){
       const lane=document.createElement('span');
       lane.style.color=flag?'#ffc685':'#72edcf';
-      const rows=all.filter(r=>r.is_estimated===flag&&r.sourceTimestamp<=at);
+      const rows=all.filter(r=>r.is_estimated===flag&&readyAt(r.sourceTimestamp,at));
       let buy=0,sell=0,delta=0;
       for(const r of rows){
         delta+=r.side==='buy'?r.amount:-r.amount;
@@ -72,5 +80,7 @@ export function recordedEvidence(input:Input, id:string, tick:number, now:()=>nu
       status.append(lane);
     }
   }
-  return {candles,display,fp,flow,prints,advance};
+  function align(){if(strict)advance(now());}
+  return {candles,display,advance,get fp(){align();return fp;},get flow(){align();return flow;},
+    get prints(){align();return strict?prints.slice(0,cursor):prints;}};
 }

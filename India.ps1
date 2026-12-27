@@ -24,7 +24,7 @@ if ($Task -eq 'setup') {
     $env:VITE_DHAN='1'
     $env:HLM_SOURCEMAP='off'
     Invoke-IndiaStep node node_modules/vite/bin/vite.js build --config vite.config.mts --outDir ../../dist-phase26
-    Invoke-IndiaStep cargo build --locked --manifest-path backend/phase2/Cargo.toml --target-dir backend/phase2/target --bin of-core --example phase25
+    Invoke-IndiaStep cargo build --locked --manifest-path backend/phase2/Cargo.toml --target-dir backend/phase2/target --bin of-core --example phase25 --example phase3
     Invoke-IndiaStep cargo build --locked --manifest-path "$lens/Cargo.toml" --target-dir "$lens/target/dhan" -p analytics --bin dhan
     Write-Output 'India setup completed'
     return
@@ -33,9 +33,12 @@ if (!(Test-Path $py)) {throw 'Run India.ps1 setup first'}
 if ($Task -eq 'run') { Invoke-IndiaStep $py -B backend/phase26_server.py }
 if ($Task -eq 'verify') {
     Invoke-IndiaStep $py -B backend/phase26_check.py
+    Invoke-IndiaStep $py -B backend/phase3_check.py
     Invoke-IndiaStep $py -B "$lens/verify_dhan.py" "$lens/crates/fixtures/synthetic-eq-v1.parquet"
 }
 if ($Task -eq 'test') {
+    Invoke-IndiaStep npm.cmd run build:tools
+    Invoke-IndiaStep node --test build/tools/tests/phase3-adapters.test.mjs build/tools/tests/phase3-columns.test.mjs
     Invoke-IndiaStep $py -B backend/test_orb20.py
     Invoke-IndiaStep $py -B -m unittest discover -s backend -p 'test_*.py'
     Invoke-IndiaStep cargo test --locked --offline --manifest-path backend/phase2/Cargo.toml

@@ -39,6 +39,27 @@ class Frame:
     stamp: int
     kind: str
     payload: bytes
+    provenance: 'Provenance | None' = None
+
+
+@dataclass(frozen=True, slots=True)
+class Provenance:
+    """Exact source positions when this projection has them.
+
+    ``source_seq`` is intentionally nullable. A null source sequence means the
+    source did not establish one. It never means zero.
+    """
+    archive_ordinal: int
+    book_subindex: int
+    wire_subindex: int | None
+    source_seq: int | None
+
+    def __post_init__(self):
+        number(self.archive_ordinal, 1)
+        number(self.book_subindex)
+        for value in (self.wire_subindex, self.source_seq):
+            if value is not None:
+                number(value)
 
 
 class ResyncRequired(Exception):
@@ -62,9 +83,11 @@ class Ring:
         self._seed=Encoder(stream.tick)
         self._latest=None
 
-    def publish(self,book):
+    def publish(self,book,*,provenance=None):
         if type(book) is not dict or book.get('market')!=self.stream.market:
             raise ValueError('cross-stream publication')
+        if provenance is not None and type(provenance) is not Provenance:
+            raise ValueError('invalid provenance')
         with self._lock:
             seq=number(self._latest.seq+1 if self._latest else 1)
             # Each delta references the canonical key of its predecessor.
@@ -74,8 +97,8 @@ class Ring:
             stamp=book['observed_at']
             if self._latest and stamp<self._latest.stamp:raise ValueError('clock regression')
             kind,data=self._seed.encode(book)
-            frame=Frame(self.stream,seq,seq-1,stamp,kind,data)
-            self._latest=Frame(self.stream,seq,0,stamp,'key',key)
+            frame=Frame(self.stream,seq,seq-1,stamp,kind,data,provenance)
+            self._latest=Frame(self.stream,seq,0,stamp,'key',key,provenance)
             self._seed=next_seed
             self._frames.append(frame)
             return frame

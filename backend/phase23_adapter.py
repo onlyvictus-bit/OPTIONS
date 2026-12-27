@@ -12,6 +12,7 @@ from phase1_batch import BurstRecorder
 from phase1_master import session_at, IST
 from phase1_packets import HEADER
 from phase23_slots import Link, batches, NS
+from phase3_contract import binding as contract_binding
 from phase23_wire import VenueAdapter, Disconnect
 
 def instant(ns):
@@ -57,6 +58,7 @@ class Slot:
         self.calendar=json.loads(packed)
         self.revision=hashlib.sha256(packed).hexdigest()
         self.rows={r.segment+':'+r.sid: master.lookup(r.segment,r.sid) for r in self.requests}
+        self.contracts={k:contract_binding(v,self.requests[0].level,self.revision) for k,v in self.rows.items()}
         self.link=Link(self.requests[0].level,warmup=warmup,heartbeat_ns=heartbeat_ns,warn_ns=warn_ns)
         self.wire=VenueAdapter([(r.segment,r.sid,r.level,str(self.rows[r.segment+':'+r.sid]['tick_size']))
                                 for r in self.requests],pair_ns=pair_ns)
@@ -296,7 +298,7 @@ class Slot:
             if storage and not storage['alert_ready']:
                 ready=False
                 reason='not_durable'
-            output.append(dict(row,session=dict(w),epoch=self.link.epoch,generation=self.generation,storage=storage,
+            output.append(dict(row,contract=dict(self.contracts[k]),session=dict(w),epoch=self.link.epoch,generation=self.generation,storage=storage,
                 ordinal=self.ordinal,source_seq=seq,sequence_scope='connection' if self.domain else 'unknown',
                 saved_ordinal=saved,master_revision=self.master.revision,calendar_revision=self.revision,
                 alert_ready=ready,suppressed=reason,trade=trade))

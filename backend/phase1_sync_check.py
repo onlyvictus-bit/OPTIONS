@@ -18,7 +18,7 @@ def generate(root, *, preview=None, save_depth=20, writer=Recorder):
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         stage=Path(tmp)  # keep the prebuilt index beside the final archive root
         instrument=dict(exchange_segment=case[0],security_id=case[1],tick_size=float(case[3]),
-                        symbol='SYNTH-SYNC',instrument_type='option',lot_size=50,expiry='2026-01-27',side='CE',strike=25000)
+                        symbol='SYNTH-SYNC',instrument_type='option',lot_size=case[6],expiry='2026-01-27',side=case[-1],strike=25000)
         (stage/'instrument.json').write_text(json.dumps(instrument))
         with writer(stage,case[:4],save_depth=save_depth) as w:
             for j in range(181):

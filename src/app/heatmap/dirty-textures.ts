@@ -1,6 +1,6 @@
 /**
  * Experimental opt-in for a renderer that owns its unpack state. Keep only the
- * last slot, at most 1,048,576 cells (8 MiB grid + 4 MiB score). A private
+ * last slot, at most 1,398,101 cells (grid and score together below 16 MiB). A private
  * bitwise copy survives caller mutation, transfer and reuse of the source.
  * Every new slot, size, context or score allocation starts with a full image.
  */
@@ -25,7 +25,7 @@ export class DirtyTextures {
       this.#width = w; this.#height = h;
       this.#grid = this.#score = null;
     }
-    if (gl.isContextLost() || w * h > 1_048_576 || src.length !== w * h * channels || !(src.buffer instanceof ArrayBuffer)) {
+    if (gl.isContextLost() || w <= 0 || h <= 0 || w * h * 12 > 16 * 1024 * 1024 || src.length !== w * h * channels || !(src.buffer instanceof ArrayBuffer)) {
       this.drop(slot);
       full();
       return;
@@ -63,6 +63,10 @@ export class DirtyTextures {
     } finally {
       gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
     }
-    old.set(bits);
+    // Only rows in this rectangle changed. Avoid copying the whole grid on a sparse edit.
+    for (let y = y0; y <= y1; y++) {
+      const offset = y * stride + x0 * channels;
+      old.set(bits.subarray(offset, offset + (x1 - x0 + 1) * channels), offset);
+    }
   }
 }

@@ -134,7 +134,7 @@ def _parse(raw, day, tick_unit):
         aliases = tuple(dict.fromkeys(r[k].upper() for k in
                         ('SYMBOL_NAME','UNDERLYING_SYMBOL','SEM_TRADING_SYMBOL') if r.get(k)))
         values = dict(trading_date=day.isoformat(), exchange_segment=seg, security_id=sid,
-                      symbol=r['SYMBOL_NAME'], aliases=aliases, instrument=kind, lot_size=int(lot),
+                      symbol=r['SYMBOL_NAME'], underlying=r.get('UNDERLYING_SYMBOL') or None, aliases=aliases, instrument=kind, lot_size=int(lot),
                       tick_size=tick, expiry=expiry.isoformat() if expiry else None,
                       revision=revision, tick_unit=tick_unit)
         if kind.startswith('OPT'):

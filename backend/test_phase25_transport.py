@@ -1,14 +1,22 @@
 import unittest
 from fastapi import FastAPI,WebSocketDisconnect
 from fastapi.testclient import TestClient
-from phase25_ring import Ring,Client
-from phase25_transport import mount,unpack
+from phase25_ring import Ring,Client,Provenance
+from phase25_transport import mount,pack,unpack
 from test_phase25_ring import book,S
 URL='ws://127.0.0.1/phase25/ws'
 H={'origin':'http://127.0.0.1'}
 def service(r,host='127.0.0.1',**kw):
     return TestClient(mount(FastAPI(),r,**kw),base_url=H['origin'],client=(host,5050))
 class Transport(unittest.TestCase):
+    def test_provenance_roundtrip_and_crc(self):
+        r=Ring(S)
+        f=r.publish(book(0),provenance=Provenance(101,0,1,0))
+        raw=pack(f)
+        self.assertEqual(unpack(raw),f)
+        self.assertEqual(len(__import__('json').loads(raw[4:4+int.from_bytes(raw[:4],'little')])),12)
+        corrupt=raw.replace(b'"101"',b'"102"',1)
+        with self.assertRaises(ValueError):unpack(corrupt)
     def test_origin_and_headers(self):
         r=Ring(S)
         r.publish(book(0))

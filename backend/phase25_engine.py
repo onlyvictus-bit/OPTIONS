@@ -5,7 +5,7 @@ from contextlib import contextmanager,ExitStack
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 from phase25_check import EXE
-from phase25_ring import Ring,Client,Stream
+from phase25_ring import Ring,Client,Stream,Provenance
 from phase25_order import ordered
 from phase25_alerts import _policy,_command,_version,_pack,_decide,_WORKERS
 
@@ -104,7 +104,8 @@ def evaluate(events,meta,pin,path,*,depth=None,threshold='0.5',cooldown=10**9,
                         visible=dict(book,bids=book['bids'][:depth],asks=book['asks'][:depth])
                         # Reordered exchange books use the release clock for transport only.
                         visible['observed_at']=d['available_ns']
-                        frame=ring.publish(visible)
+                        frame=ring.publish(visible,provenance=Provenance(
+                            e['seq_no'],e.get('subindex',0),e.get('wire_subindex'),e.get('source_seq')))
                         if client.receive(frame)!=visible:raise RuntimeError('frame mismatch')
                         if on_book:on_book(ring,frame,feature)
                     if last_checkpoint is None:last_checkpoint=stamp

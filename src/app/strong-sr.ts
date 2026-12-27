@@ -26,7 +26,7 @@ export class Detector {
   private tracks = new Map<string, Track>();
   private last = -1;
 
-  update(book: Book, ltp: number): Zone[] {
+  update(book: Book, ltp: number, distinctEvent=false): Zone[] {
     if (!Number.isSafeInteger(book.time) || book.time < 0 || book.time < this.last ||
         !Number.isFinite(ltp) || ltp <= 0 ||
         !validSide(book.bids, -1) || !validSide(book.asks, 1) ||
@@ -35,7 +35,7 @@ export class Detector {
       return [];
     }
     if (book.time - this.last > MAX_GAP_MS) this.tracks.clear();
-    const advances = book.time > this.last;
+    const advances = distinctEvent || book.time > this.last;
     this.last = book.time;
     const next = new Map<string, Track>(), zones: Zone[] = [];
     for (const side of ['S', 'R'] as const) {
@@ -104,7 +104,10 @@ export function clearStrong(){
  detector=new Detector();strong.zones=[];strong.time=0;refresh();
 }
 export function observeStrong(book:Book,ltp:number){
- strong.zones=detector.update(book,ltp);strong.time=book.time;
+  showStrong(book.time,detector.update(book,ltp));
+}
+export function showStrong(time:number,zones:Zone[]){
+ strong.zones=zones;strong.time=time;
  if(strong.on)refresh();
 }
 export function drawStrong(ctx:CanvasRenderingContext2D,v:{xOf(t:number,w:number):number;yOf(p:number,h:number):number},pw:number,ph:number){

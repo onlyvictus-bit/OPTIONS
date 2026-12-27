@@ -100,7 +100,75 @@ def exercise(url,out):
         browser.close()
     (out/'browser.json').write_text(json.dumps(report,indent=2))
 
+def tied_replay(out):
+    """Drive the real binary feed through a paused eviction, then seek within one millisecond."""
+    import phase26_bench as bench
+    import threading
+
+    from phase25_ring import Provenance
+    class PositionedRing(bench.Ring):
+        ordinal=0
+        def publish(self,book):
+            self.ordinal+=1
+            return super().publish(book,provenance=Provenance(
+                1 if self.ordinal==1 else 2**53+self.ordinal,0,None,None))
+    original=bench.stream
+    release=threading.Event()
+    def tied(count):
+        for i,book in enumerate(original(count)):
+            if i==12 and not release.wait(25):raise TimeoutError('paused selection')
+            book['observed_at']=bench.START+(i+1)//2
+            yield book
+    def check(url,args,stats):
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            p=browser.new_page(viewport=dict(width=1750,height=920),service_workers='block')
+            p.route('**/*',lambda r:r.continue_() if r.request.url.startswith(url) else r.abort())
+            errors=[]
+            p.on('pageerror',lambda e:errors.append(str(e)))
+            p.add_init_script("""window.events=[];window.Worker=class extends Worker{
+              constructor(url,opts){super(url,opts);if(String(url).includes('feeds.worker-'))
+                this.addEventListener('message',({data:d})=>{if(d?.bids instanceof Float64Array)
+                events.push([d.seq,d.stamp,d.identity,Array.from(d.bids),Array.from(d.asks)])})}}""")
+            p.goto(url+'?feed=raw&key=synthetic-memory&binary=1&speed=10')
+            slider=p.get_by_role('slider',name='Depth replay seek')
+            bar=p.locator('#dhan-frame')
+            def select(position,seq):
+                slider.evaluate("(s,i)=>{s.value=i;s.dispatchEvent(new Event('input'))}",str(position))
+                bar.filter(has_text=f'#{seq} ').wait_for(timeout=4000)
+                return [bar.inner_text(),p.locator('#dhan-metrics').inner_text()]
+            p.wait_for_function("document.querySelector('#phase26-feed')?.dataset.seq==='12'",timeout=15000)
+            p.wait_for_function("document.querySelector('[aria-label=\"Depth replay seek\"]').max==='11'")
+            early=select(1,2)
+            assert '1766547900000000001 ns' in early[0]
+            release.set()
+            p.wait_for_function("document.querySelector('#phase26-feed')?.dataset.state==='complete'",timeout=40000)
+            bar.filter(has_text='Outside retained depth #2').wait_for(timeout=4000)
+            assert stats['acked']==306 and p.locator('#phase26-feed').get_attribute('data-first')=='7'
+            assert slider.get_attribute('max')=='299'
+            selected=select(1,8)
+            p.screenshot(path=out/'tied.png')
+            select(2,9)
+            assert select(1,8)==selected
+            late=select(299,306)
+            assert f'Ordinal {2**53+306}.0' in late[0]
+            stats['late']=late
+            p.get_by_role('button',name='Latest depth').click()
+            p.wait_for_function("document.querySelector('#dhan-frame').dataset.mode!=='Replay'")
+            events=p.evaluate('window.events')
+            assert len(events)==306 and not errors
+            for i,(book,event) in enumerate(zip(tied(306),events,strict=True)):
+                seq,stamp,identity,bids,asks=event
+                assert seq==str(i+1) and stamp==str(book['observed_at']) and identity==events[0][2]
+                for side,flat in [('bids',bids),('asks',asks)]:
+                    assert flat==[v for row in book[side] for v in (float(row['price']),int(row['size']),row['orders'])]
+            stats.update(selected=selected,early=early,retained=[7,306],checked_rows=len(events)*400,evicted=2)
+            browser.close()
+    with patch.object(bench,'Ring',PositionedRing),patch.object(bench,'stream',tied),patch.object(bench,'measure',check),patch.object(bench,'OUT',out),patch('sys.argv',['tied','--books','306','--hz','50']):
+        bench.main()
+
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('assertions required')
     with patch.object(phase23_check,'browser',exercise):phase23_check.check(build,OUT)
+    tied_replay(OUT/'ties')
     print('PHASE26_CHART_OK')

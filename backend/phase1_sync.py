@@ -25,10 +25,6 @@ def attach(folder,instrument,body,rev):
     frames=json.loads(body)['frames']
     first=frames[0]['mapper']['time']
     end=frames[-1]['mapper']['time']
-    for a,b in zip(frames,frames[1:]):
-        if a['mapper']['time']==b['mapper']['time']:
-            end=a['mapper']['time']
-            break
     bars=[]
     last=-1
     for row in src['bars']:

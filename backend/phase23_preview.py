@@ -42,6 +42,8 @@ def build(root,*,archive_type=Archive,replay_factory=None):
         with archive_type(folder,identity,save_depth=save_depth) as archive:
             key=':'.join(identity[:2])
             slot=fixture_slot(master,['ce'],archives={key:archive})
+            preview.domain_policy={'domain':'synthetic-sequence','coverage':'complete',
+                                     'calendars':{slot.revision:slot.calendar}}
             slot.connect(T*10**6,T*10**6+3600*NS,domain='synthetic-sequence')
             instrument=json.loads((folder/'instrument.json').read_text())
             class Input:
@@ -52,11 +54,16 @@ def build(root,*,archive_type=Archive,replay_factory=None):
                     self.last=stamp
                     if 'pong' not in slot.tick(stamp,ping=True):raise RuntimeError('heartbeat')
                     row,=slot.feed(raw,stamp,seq=seq)
+                    # Synthetic source clock, one millisecond receipt resolution.
+                    row.update(run='fixture-'+master.revision,elapsed_ns=stamp-T*10**6,precision_ns=10**6,
+                               source='synthetic',revision=1)
                     status['books']+=1
                     status['warmed']+=int(slot.link.ready(key))
                     status.update(epoch=row['epoch'],calendar=row['calendar_revision'],phase=row['session']['phase'],
                                   level=row['level'],saved=archive.retention.depth,market=row['book']['market'])
                     preview.accept(raw,stamp,row['saved_ordinal'],seq,instrument,validated=row)
+                    status.update(contract_version=2,qty_unit=row['contract']['qty_unit'],
+                                  source_scope=row['sequence_scope'],microprice_verified=len(preview.canonical))
                     return row['saved_ordinal']
             source=Input()
             try:yield source
