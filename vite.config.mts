@@ -1,3 +1,4 @@
+import {edgeCharts} from './scripts/gex-edge.mts';
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
 import path from 'node:path';
 import { newsFiles } from './scripts/news-files.mts';
@@ -53,7 +54,7 @@ export default defineConfig({
   base: './',
   publicDir: path.resolve('src/app/public'),
   // What's new (src/app/news/): its entries put together into news/<language>.json.
-  plugins: [preloadChain(), newsFiles(path.resolve('src/app/news/entries'))],
+  plugins: [edgeCharts(),preloadChain(), newsFiles(path.resolve('src/app/news/entries'))],
   // Source maps embed the original TypeScript; HLM_SOURCEMAP=off leaves them out of a build that will be published (docs/deployment.md).
   build: { outDir: path.resolve('dist'), emptyOutDir: true, sourcemap: process.env.HLM_SOURCEMAP !== 'off', target: 'es2022' },
   // A language file is one big object that is only read: the page gets it as a JSON string to parse rather than as code to run.
@@ -61,3 +62,4 @@ export default defineConfig({
   worker: { format: 'es' },
   server: { port: 5173, proxy: { '/api': { target: 'http://127.0.0.1:8787', ws: true } } },
 });
+

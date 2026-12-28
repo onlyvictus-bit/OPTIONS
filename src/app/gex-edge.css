@@ -1,0 +1,64 @@
+#gex-dock{--line:#213448;--muted:#9eb5cc;--cyan:#54dff6;--gold:#ffbf69;--green:#25e9bc;background:#060d15;color:#e3eff9;font:12px/1.45 'Segoe UI',system-ui,sans-serif;letter-spacing:.01em;box-sizing:border-box;overflow:auto;position:relative;z-index:7;padding:7px 12px;min-width:0;white-space:normal;color-scheme:dark;font-variant-numeric:tabular-nums}
+#gex-dock *{box-sizing:border-box}
+#gex-dock header,#gex-dock nav,#gex-dock footer{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:3px 0 6px}
+#gex-dock header strong{font-size:15px;letter-spacing:1px;margin-right:auto}
+#gex-dock button,#gex-dock input,#gex-dock select{background:#101d2a;color:#d7eaff;border:1px solid #2a425a;border-radius:4px;font:inherit;padding:4px 8px;max-width:100%}
+#gex-dock button{cursor:pointer}
+#gex-dock button:disabled{opacity:.55;cursor:default}
+#gex-dock button[aria-pressed=true],#gex-dock button:hover{background:#103546;color:#aaeefa;border-color:#138ba6}
+#gex-dock input[type=file]{max-width:215px}
+#gex-dock input[type=range]{flex:1;min-width:90px;padding:0;accent-color:var(--cyan)}
+#gex-dock .cards{display:grid;grid-template-columns:1.6fr repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:7px;overflow:hidden}
+#gex-dock article,#gex-dock aside,#gex-dock .centre{background:#0a1521;min-width:0;padding:10px}
+#gex-dock article:first-child{background:linear-gradient(110deg,#122736,#0b1622)}
+#gex-dock h3{font-size:15px;margin:2px 0 4px;line-height:1.25}
+#gex-dock small{color:var(--muted);font-size:11px;letter-spacing:.04em}
+#gex-dock .desk{display:grid;grid-template-columns:minmax(164px,14%) minmax(0,1fr) minmax(214px,18%);gap:9px;align-items:stretch}
+#gex-dock .desk>*{border:1px solid var(--line);border-radius:7px;overflow:auto}
+#gex-dock .pair{display:flex;justify-content:space-between;gap:5px;margin:5px 0;color:var(--muted)}
+#gex-dock b{color:#eaf6ff;font:600 12px/1.45 Consolas,monospace}
+#gex-dock .warn{color:var(--gold);border-left:2px solid var(--gold);padding:8px;background:#231e19;margin:9px 0}
+#gex-dock .moments{overflow-x:auto;white-space:nowrap;flex-wrap:nowrap;scrollbar-width:thin}
+#gex-dock .moments button{background:none;border-color:transparent;padding:3px;color:var(--cyan)}
+#gex-dock pre{font:12px/1.5 Consolas,monospace;overflow:auto;max-height:50vh}
+#gex-dock hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+#gex-dock .ladder{display:grid;grid-template-columns:1fr 1fr 1fr;font:12px/1.8 Consolas,monospace;text-align:right}
+#gex-dock .ladder span{padding:0 5px}
+#gex-dock .plot{display:block;width:100%;height:75px}
+#gex-dock .board{width:100%;border-collapse:collapse;text-align:right;font:12px/1.8 Consolas,monospace}
+#gex-dock .board td,#gex-dock .board th{padding:4px;border-bottom:1px solid var(--line)}
+#gex-dock .board th{position:sticky;top:0;background:#112030}
+#gex-dock .board tr:hover{background:#123043}
+#gex-dock :focus-visible{outline:2px solid var(--cyan)}
+@media(max-width:1100px){#gex-dock .desk{grid-template-columns:1fr 1fr}#gex-dock .centre{grid-column:1/-1;grid-row:1}#gex-dock .cards{grid-template-columns:repeat(2,1fr)}}
+
+
+#gex-dock .centre{display:block;width:100%;height:auto;position:static}
+#gex-dock .underlying{display:block;min-width:0;width:100%;background:#080f18}
+#gex-dock button{box-shadow:none;background-image:none;text-shadow:none}
+#gex-dock .moments button{box-shadow:none;border:0}
+
+/* One-chart workspace. Keep the native premium pane and underlying axes independent. */
+#gex-dock{--line:#213244;--muted:#9baec3;--cyan:#4cd9ed;--gold:#ffc468;--green:#34e3b2;background:#060b12;color:#edf4fa}
+#gex-dock header strong{border-left:4px solid var(--cyan);padding-left:10px;font-size:16px;letter-spacing:.04em}
+#gex-dock .pressure{border-top:1px solid var(--line);margin-top:10px;padding-top:9px}
+#gex-dock .pressure h3{color:var(--cyan)}
+#gex-dock .desk aside{scrollbar-width:thin;scrollbar-color:#304458 transparent}
+#gex-dock .depth-strip article{border-top:2px solid var(--line)}
+#gex-dock .depth-strip article:first-child{border-top-color:var(--cyan)}
+@media(min-width:1101px){
+ #gex-dock .desk{grid-template-columns:clamp(200px,14vw,285px) minmax(0,1fr) clamp(270px,18vw,350px)}
+ #gex-dock .desk aside{max-height:var(--rail)}
+ #gex-dock .ladder{line-height:1.5}
+ #gex-dock .depth-strip h3{font-size:clamp(13px,1vw,17px)}
+}
+@media(max-height:900px){
+ #gex-dock article,#gex-dock aside,#gex-dock .centre{padding:6px}
+ #gex-dock .ladder{line-height:1.35}
+ #gex-dock .plot{height:48px}
+ #gex-dock .pair{margin:3px 0}
+}
+@media(max-width:580px){
+ #gex-dock .desk,#gex-dock .cards{display:flex;flex-direction:column}
+ #gex-dock .centre{order:-1}
+}

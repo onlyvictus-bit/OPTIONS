@@ -81,6 +81,18 @@ export function recordedEvidence(input:Input, id:string, tick:number, now:()=>nu
     }
   }
   function align(){if(strict)advance(now());}
-  return {candles,display,advance,get fp(){align();return fp;},get flow(){align();return flow;},
+  return {candles,display,advance,
+    recent(at:number,from?:number){
+      let end=0,hi=trades.length;
+      while(end<hi){const mid=(end+hi)>>>1;if(readyAt(trades[mid].sourceTimestamp,at))end=mid+1;else hi=mid;}
+      let start=Math.max(0,end-8);
+      if(from!==undefined){
+        start=0;hi=end;
+        while(start<hi){const mid=(start+hi)>>>1;if(trades[mid].sourceTimestamp<=from)start=mid+1;else hi=mid;}
+      }
+      return trades.slice(start,end).reverse().map(r=>({
+        time:r.sourceTimestamp,price:r.price,qty:r.amount,side:r.side,estimated
+      }));
+    },get fp(){align();return fp;},get flow(){align();return flow;},
     get prints(){align();return strict?prints.slice(0,cursor):prints;}};
 }

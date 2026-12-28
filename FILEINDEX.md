@@ -1,6 +1,6 @@
 # OPTIONS file index
 
-**1,753 indexed files** · [Progress and remaining work](FINISHED-AND-REMAINING.md) · [Integration plan](docs/fable/PLAN.md) · [Windows setup](INDIA.md)
+**1,778 indexed files** · [Progress and remaining work](FINISHED-AND-REMAINING.md) · [Integration plan](docs/fable/PLAN.md) · [Windows setup](INDIA.md)
 
 Each file path opens its repository file. Use the contents below or search for a filename. Details identify the role, a sample test or selected symbols. The inventory includes local changes since the [earlier application snapshot](https://github.com/onlyvictus-bit/OPTIONS/tree/e7c975105e2a2cdd42289428c22dc8eca6866da1).
 
@@ -12,11 +12,13 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 
 ## Start here
 
-**Future GEX build** · [Build order and release tests](GEX-HYBRID-REVIEW.md#build-order-and-release-tests). First verify that spot, futures, CE/PE quotes and open interest belong to the same underlying and were available at the replay time.
+**[Offline GEX sessions](GEX-OFFLINE.md)** · [Build order and release tests](GEX-HYBRID-REVIEW.md#build-order-and-release-tests). First verify that spot, futures, CE/PE quotes and open interest belong to the same underlying and were available at the replay time.
 
 | Task | File |
 |---|---|
-| Review the GEX and ORB plan before starting the build | [GEX-HYBRID-REVIEW.md](GEX-HYBRID-REVIEW.md) |
+| Calculate an offline GEX session | [scripts/gex-session.mts](scripts/gex-session.mts) |
+| Inspect the chart dialog | [src/app/gex-panel.ts](src/app/gex-panel.ts) |
+| Review the GEX and ORB plan | [GEX-HYBRID-REVIEW.md](GEX-HYBRID-REVIEW.md) |
 | Review the offline architecture | [docs/architecture.md](docs/architecture.md) |
 | Verify three original chart routes | [backend/phase3_check.py](backend/phase3_check.py) |
 | Check mixed CE, PE and futures | [backend/test_phase31_instruments.py](backend/test_phase31_instruments.py) |
@@ -39,23 +41,23 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | [.github](#github) | 1 | 4,354 |
 | [DepthLens](#depthlens) | 68 | 1,547,782 |
 | [Recorder copy](#recorder-copy) | 5 | 15,514 |
-| [Root](#root) | 20 | 487,820 |
+| [Root](#root) | 20 | 512,243 |
 | [Rust core](#rust-core) | 13 | 80,215 |
-| [backend](#backend) | 66 | 512,415 |
+| [backend](#backend) | 71 | 592,882 |
 | [crates](#crates) | 5 | 33,079 |
 | [dhan](#dhan) | 3 | 7,828 |
-| [docs](#docs) | 46 | 12,930,036 |
+| [docs](#docs) | 46 | 12,953,865 |
 | [examples](#examples) | 3 | 11,005 |
-| [scripts](#scripts) | 29 | 218,198 |
+| [scripts](#scripts) | 33 | 236,957 |
 | [src/adapters](#srcadapters) | 27 | 410,334 |
 | [src/analytics](#srcanalytics) | 1 | 143 |
-| [src/app](#srcapp) | 728 | 24,879,944 |
+| [src/app](#srcapp) | 737 | 25,032,971 |
 | [src/core](#srccore) | 29 | 217,490 |
 | [src/domain](#srcdomain) | 3 | 34,272 |
 | [src/server](#srcserver) | 67 | 1,382,417 |
 | [src/shared](#srcshared) | 49 | 919,197 |
-| [tests](#tests) | 589 | 9,624,132 |
-| [work](#work) | 1 | 10,189 |
+| [tests](#tests) | 596 | 9,672,769 |
+| [work](#work) | 1 | 10,310 |
 
 [Regenerate and verify this index](FINISHED-AND-REMAINING.md#maintenance)
 
@@ -162,9 +164,9 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | [.gitignore](.gitignore) | Git exclusions | 682 | 5c1f0281a7ad |
 | [AGENTS.md](AGENTS.md) | LiquidityMapperFast agent instructions | 328,486 | 5aa98323b8bf |
 | [FILEINDEX.md](FILEINDEX.md) | This generated inventory | — | — |
-| [FINISHED-AND-REMAINING.md](FINISHED-AND-REMAINING.md) | OPTIONS — finished work and remaining tasks | 22,669 | fe5778025f9f |
+| [FINISHED-AND-REMAINING.md](FINISHED-AND-REMAINING.md) | OPTIONS — finished work and remaining tasks | 31,503 | 74053e39bbf5 |
 | [GEX-HYBRID-REVIEW.md](GEX-HYBRID-REVIEW.md) | GEX and ORB integration review, numerical failures, chart design and build acceptance tests | 28,579 | 7508515d74bf |
-| [GEX-OFFLINE.md](GEX-OFFLINE.md) | Indian GEX &#124; Offline foundation | 3,845 | ecde132f45a8 |
+| [GEX-OFFLINE.md](GEX-OFFLINE.md) | Indian GEX &#124; Offline foundation | 19,369 | 2f6780f55b27 |
 | [INDIA.md](INDIA.md) | Dependencies, install steps and offline replay URLs | 4,609 | d3fb8e15bf86 |
 | [India.ps1](India.ps1) | Windows setup, verify, test, run, depthlens and research commands | 3,409 | 4e56ac135765 |
 | [LICENSE](LICENSE) | License terms and attribution | 1,112 | f61160539c2a |
@@ -176,7 +178,7 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | [tsconfig.lib.json](tsconfig.lib.json) | JSON keys · compilerOptions, files | 558 | bc5ad5e45de0 |
 | [tsconfig.node.json](tsconfig.node.json) | JSON keys · compilerOptions, include | 573 | 938a35bdf993 |
 | [tsconfig.tools.json](tsconfig.tools.json) | JSON keys · compilerOptions, include, exclude | 660 | 4da14aa17a97 |
-| [vite.config.mts](vite.config.mts) | MTS · vite.config | 3,916 | 4f4b06a75de3 |
+| [vite.config.mts](vite.config.mts) | MTS · vite.config | 3,981 | 168d29907225 |
 | [vite.plus.config.mts](vite.plus.config.mts) | MTS · vite.plus.config | 1,208 | 93a4ceee3df0 |
 
 [Contents](#contents)
@@ -205,7 +207,12 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 
 | Release path | Details | Bytes | Blob |
 |---|---|---:|---|
-| [backend/gex.ts](backend/gex.ts) | Symbols · Contract, Chain, calculateGex, readChain | 11,854 | 2b43db2f4b9d |
+| [backend/gex-mcx.ts](backend/gex-mcx.ts) | Symbols · mcxArchive, mcxTopOfBook, contractDirectory | 10,548 | e521023adfc0 |
+| [backend/gex-paper.ts](backend/gex-paper.ts) | Symbols · PaperRight, PaperOption, PaperCosts, PaperInput | 15,744 | 839fa5f85856 |
+| [backend/gex-research.ts](backend/gex-research.ts) | Symbols · ResearchOutcome, ResearchRecord, ResearchSummary, summarizeResearch | 6,767 | 8cc5fe0dba98 |
+| [backend/gex-session.ts](backend/gex-session.ts) | Symbols · Frame, Universe, validOptionSpread, synchronizedDepth | 21,928 | b911e5d72aac |
+| [backend/gex-study.ts](backend/gex-study.ts) | Symbols · ReferenceInputs, referenceScore, GammaGexOption, GammaGexFrame | 12,526 | b807a3d8cddf |
+| [backend/gex.ts](backend/gex.ts) | Symbols · Contract, Chain, OptionGreeks, priceOption | 24,808 | e08b7e92baf0 |
 | [backend/orb20.py](backend/orb20.py) | Optional ORB snapshot and history bridge for an external local service | 19,387 | 16c51e045377 |
 | [backend/phase1_batch.py](backend/phase1_batch.py) | Group commit for bursts already in memory. Acknowledge only after durable commit. | 1,628 | 2b1f69d94fc2 |
 | [backend/phase1_binary.py](backend/phase1_binary.py) | Offline frames to DepthLens Book input. One instance per subscription epoch. | 5,894 | 02beffba6a4d |
@@ -301,10 +308,10 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | Release path | Details | Bytes | Blob |
 |---|---|---:|---|
 | [docs/apparent-framerate.md](docs/apparent-framerate.md) | Smoother motion without inventing data | 2,628 | d5a7165594d2 |
-| [docs/architecture.md](docs/architecture.md) | Architecture | 12,586 | 6c0ebf440c24 |
+| [docs/architecture.md](docs/architecture.md) | Architecture | 22,954 | a96561b6fe86 |
 | [docs/coins.md](docs/coins.md) | Coins other than BTC | 7,030 | f809b376ff17 |
 | [docs/deployment.md](docs/deployment.md) | Putting it on the web | 16,360 | 511754f1cd30 |
-| [docs/fable/PLAN.md](docs/fable/PLAN.md) | OPTIONS integration plan | 15,156 | 792a8f2a4259 |
+| [docs/fable/PLAN.md](docs/fable/PLAN.md) | OPTIONS integration plan | 28,617 | bc3abd5d4141 |
 | [docs/guides/img/d1-layouts.png](docs/guides/img/d1-layouts.png) | Asset · d1-layouts | 160,097 | 009f315f0655 |
 | [docs/guides/img/d2-layouts-bottom.png](docs/guides/img/d2-layouts-bottom.png) | Asset · d2-layouts-bottom | 174,005 | bbd77665a7ec |
 | [docs/guides/img/d3-backup.png](docs/guides/img/d3-backup.png) | Asset · d3-backup | 44,782 | f4719a034797 |
@@ -370,6 +377,10 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | [scripts/coins.mts](scripts/coins.mts) | MTS · coins | 2,642 | 27693172bb69 |
 | [scripts/diagnose-binance-live-latency.mts](scripts/diagnose-binance-live-latency.mts) | MTS · diagnose binance live latency | 5,083 | 0f17663ba35c |
 | [scripts/diagnose-public-products.mts](scripts/diagnose-public-products.mts) | MTS · diagnose public products | 2,468 | 0ffa2d9a52b1 |
+| [scripts/gex-edge.mts](scripts/gex-edge.mts) | Symbols · mountEdgeResearch, edgeCharts | 5,725 | 1dc277c4d775 |
+| [scripts/gex-mcx.mts](scripts/gex-mcx.mts) | MTS · gex mcx | 1,641 | 493391c53cab |
+| [scripts/gex-replay-check.mts](scripts/gex-replay-check.mts) | MTS · gex replay check | 6,847 | 69f2d2d59331 |
+| [scripts/gex-session.mts](scripts/gex-session.mts) | Symbols · instant, time | 4,546 | 18f76d354b92 |
 | [scripts/gex.mts](scripts/gex.mts) | MTS · gex | 956 | b49bf3a6d40a |
 | [scripts/hyperliquid-public-reconnect-smoke.mts](scripts/hyperliquid-public-reconnect-smoke.mts) | Symbols · InertSocket | 11,789 | 9c6ee6859019 |
 | [scripts/i18n-guide.mts](scripts/i18n-guide.mts) | MTS · i18n guide | 1,052 | ac1a9994bed8 |
@@ -556,9 +567,9 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | [src/app/depth-zone.ts](src/app/depth-zone.ts) | Symbols · ZoneSide, DepthZone, LevelsSnapshot, stripeRing | 11,601 | f7762e4b4fe3 |
 | [src/app/device.ts](src/app/device.ts) | Symbols · LayoutMode, PHONE_MAX_WIDTH, LANDSCAPE_MAX_HEIGHT, TABLET_MAX_WIDTH | 5,573 | fa4b07bbd611 |
 | [src/app/dhan-analytics.ts](src/app/dhan-analytics.ts) | Symbols · Observation, period, tickPrice, ClassifiedTrade | 4,621 | 3575498bd485 |
-| [src/app/dhan-evidence.ts](src/app/dhan-evidence.ts) | Symbols · recordedEvidence | 5,208 | 971597e2164b |
+| [src/app/dhan-evidence.ts](src/app/dhan-evidence.ts) | Symbols · recordedEvidence | 5,750 | 4338398bb1cf |
 | [src/app/dhan-history.ts](src/app/dhan-history.ts) | Symbols · mergeHistory | 2,813 | 42053e7a84a9 |
-| [src/app/dhan-source.ts](src/app/dhan-source.ts) | Connect Dhan, ORB and archive sources to the original chart and controls | 46,732 | 9ab5f8fa8313 |
+| [src/app/dhan-source.ts](src/app/dhan-source.ts) | Connect Dhan, ORB and archive sources to the original chart and controls | 49,040 | 69c2da36e590 |
 | [src/app/dock.ts](src/app/dock.ts) | Symbols · DockTab, TabNeeds, DOCK_TABS, Axis | 17,399 | 706759cde9cd |
 | [src/app/dom.ts](src/app/dom.ts) | Symbols · el, setHidden | 1,055 | 091c521029be |
 | [src/app/drag.ts](src/app/drag.ts) | Symbols · DragOptions, Draggable, makeDraggable | 6,568 | 108410ea7b1a |
@@ -587,6 +598,14 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | [src/app/fps/scope.ts](src/app/fps/scope.ts) | Symbols · drawScope | 7,087 | f4d4c353e20d |
 | [src/app/fps/stream.ts](src/app/fps/stream.ts) | Symbols · STREAM_BARS, StreamRing, StreamFace, drawStream | 5,645 | 037ca3493ac6 |
 | [src/app/funding.ts](src/app/funding.ts) | Symbols · FundingVenue, FUNDING_VENUES, isFundingVenue, FundingPick | 51,537 | 8e1035739cb2 |
+| [src/app/gex-cockpit-model.ts](src/app/gex-cockpit-model.ts) | Symbols · DepthBook, depthStats, asOfIndex, edgeSessionStamp | 23,348 | ae780f392465 |
+| [src/app/gex-cockpit.ts](src/app/gex-cockpit.ts) | Symbols · openCockpit | 56,330 | 430ed58cef11 |
+| [src/app/gex-edge.css](src/app/gex-edge.css) | CSS · gex edge | 4,671 | f5466a00abef |
+| [src/app/gex-edge.ts](src/app/gex-edge.ts) | Symbols · Snapshot, Mode, View, EdgeMount | 6,223 | f3ad6f33fbd5 |
+| [src/app/gex-heat.ts](src/app/gex-heat.ts) | Symbols · heatColor, bands, labelRows, boardStyle | 14,154 | a7d36ef15677 |
+| [src/app/gex-panel.ts](src/app/gex-panel.ts) | Symbols · Report, GexCursor, atCursor, verifyExposure | 23,434 | c653bbeec7fa |
+| [src/app/gex-paper-desk.ts](src/app/gex-paper-desk.ts) | Symbols · PaperDeskSnapshot, PaperDesk, mountPaperDesk | 18,890 | 08f79456930b |
+| [src/app/gex-selection.worker.ts](src/app/gex-selection.worker.ts) | TS · gex selection.worker | 879 | 71868bc38859 |
 | [src/app/gl-build.ts](src/app/gl-build.ts) | TS · gl build | 86 | 9fb62b16fd39 |
 | [src/app/glass/hand.ts](src/app/glass/hand.ts) | Symbols · HandStyle, HAND_STYLES, HandSettings, HAND_DEFAULTS | 6,890 | 3f61ae8307b3 |
 | [src/app/glass/liq-rim.ts](src/app/glass/liq-rim.ts) | Symbols · RIM_MIN_USD, RIM_GAP_MS, RIM_LATE_MS, RIM_WAKE_MS | 7,915 | 7ab471f3631b |
@@ -817,6 +836,7 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | [src/app/news/entries/2026-12-23-studio-real-chart.json](src/app/news/entries/2026-12-23-studio-real-chart.json) | Release note · 2026-12-23-studio-real-chart | 3,152 | cad90b96c1d3 |
 | [src/app/news/entries/2026-12-23-take-profit-traders.json](src/app/news/entries/2026-12-23-take-profit-traders.json) | Release note · 2026-12-23-take-profit-traders | 4,610 | eb38895cd3dc |
 | [src/app/news/entries/2026-12-23-tape-by-trader.json](src/app/news/entries/2026-12-23-tape-by-trader.json) | Release note · 2026-12-23-tape-by-trader | 4,390 | 38cd9aa5ee3b |
+| [src/app/news/entries/2026-12-28-india-gex.json](src/app/news/entries/2026-12-28-india-gex.json) | Release note · 2026-12-28-india-gex | 2,248 | dfc964579dc7 |
 | [src/app/news/news.ts](src/app/news/news.ts) | Symbols · KINDS, NewsKind, NewsSource, NewsEntry | 4,888 | 72e5bfb24900 |
 | [src/app/news/panel.ts](src/app/news/panel.ts) | Symbols · loadNews, toggleNews | 4,163 | 9a74b7e351dc |
 | [src/app/news/seen.ts](src/app/news/seen.ts) | Symbols · BUILT_IN, readSeen, together, NewsSeen | 3,457 | 9876d8b2deb6 |
@@ -1714,7 +1734,14 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | [tests/gateio-live-feeds.test.mts](tests/gateio-live-feeds.test.mts) | Test · Gate.io live depth subscribes, registers a contract market, and feeds the grouped-book state | 4,429 | 6ae7b9e429ed |
 | [tests/gateio-manager-matrix.test.mts](tests/gateio-manager-matrix.test.mts) | Test · Gate.io manager requires a matching success acknowledgement and handles JSON/Buffer pong frames | 6,984 | ec8e04aa59e2 |
 | [tests/gateio.test.mts](tests/gateio.test.mts) | Test · Gate.io USDT futures descriptors use bounded public order-book endpoints | 4,756 | 59099612a0e7 |
-| [tests/gex.test.mts](tests/gex.test.mts) | Test · near-expiry pair hidden inside one coarse interval | 5,238 | 824df1b987ce |
+| [tests/gex-cockpit.test.mts](tests/gex-cockpit.test.mts) | Test · separate premium depth, partial bands, configurable LT and no fabricated trades | 10,705 | 6f63d360684a |
+| [tests/gex-history.test.mts](tests/gex-history.test.mts) | Test · reference normalizers, scale and five factor weights retain unavailable state | 3,823 | b558629fff37 |
+| [tests/gex-mcx.test.mts](tests/gex-mcx.test.mts) | Test · futures archive uses dated option clocks and quote multiplier once | 5,580 | be9a8e702841 |
+| [tests/gex-panel.test.mts](tests/gex-panel.test.mts) | Test · GEX seeks only to available, matching, still valid premium snapshots | 3,679 | 0b2140284015 |
+| [tests/gex-paper.test.mts](tests/gex-paper.test.mts) | Test · paper candidates use explicit prices and costs, then reject stale or unquoted contracts | 6,386 | 33d2813a19db |
+| [tests/gex-research.test.mts](tests/gex-research.test.mts) | Test · paper research keeps modelled outcomes separate from observed exits and warns on a small sample | 2,865 | 0a8f282f8bd9 |
+| [tests/gex-session.test.mts](tests/gex-session.test.mts) | Test · dated official-format synthetic master to offline 91-minute replay | 11,734 | b9aa53dd4832 |
+| [tests/gex.test.mts](tests/gex.test.mts) | Test · BSM prices preserve put-call parity and bounded IV inversion | 9,103 | 84d0b35d31ac |
 | [tests/gif-decode.mts](tests/gif-decode.mts) | Symbols · DecodedFrame, DecodedGif, lzwDecode, decodeGif | 6,013 | 615b08f85f4a |
 | [tests/go-to.test.mts](tests/go-to.test.mts) | Test · positionSpot | 8,029 | 38b4beafee49 |
 | [tests/heat-canvas.test.mts](tests/heat-canvas.test.mts) | Test · a cell is shaded as the shader leaves it on its canvas: colour times alpha, at alpha squared | 16,169 | cf106956a8c6 |
@@ -1948,6 +1975,6 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 
 | Release path | Details | Bytes | Blob |
 |---|---|---:|---|
-| [work/options_fileindex.py](work/options_fileindex.py) | Rebuild the GitHub OPTIONS index from staged files and check document links. | 10,189 | 3f42196f245d |
+| [work/options_fileindex.py](work/options_fileindex.py) | Rebuild the GitHub OPTIONS index from staged files and check document links. | 10,310 | 40e4e3681bb3 |
 
 [Contents](#contents)

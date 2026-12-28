@@ -1,3 +1,4 @@
+import {mountGex,type GexCursor} from './gex-panel.ts';
 import { t } from './i18n.ts';
 import {createLiquidityFeature} from './liquidity-signals.ts';
 import {mergeHistory} from './dhan-history.ts';
@@ -26,9 +27,9 @@ const orb=params.get('feed')==='orb';
 const raw=params.get('feed')==='raw';
 const archived=raw||['archive','reliance'].includes(params.get('feed')??'');
 const scenario=params.get('scenario')??'sideways';
-function menu(){
+function menu(cursor:()=>GexCursor|null){
  const nav=document.createElement('div');
- nav.id='india-nav';
+ nav.id='india-nav'; mountGex(nav,cursor);
  nav.style.cssText='font:600 13px system-ui;background:#071d29;color:#def3ed;position:relative;z-index:8;height:76px;overflow:auto;white-space:nowrap;line-height:24px;padding:2px 12px;box-sizing:border-box';
  const link=(label:string,url:string,external=true)=>{
    const a=document.createElement('a');a.textContent=label;a.href=url;a.style.cssText='color:#7be6cf;margin-right:19px;text-decoration:none';
@@ -246,7 +247,8 @@ async function rawFrames(bar:HTMLElement):Promise<Frame[]>{
   }
 }
 export async function dhanSource():Promise<DataSource>{
-  const {bar,metrics}=menu();
+  let chartCursor:()=>GexCursor|null=()=>null;
+  const {bar,metrics}=menu(()=>chartCursor());
   const candles=raw?undefined:showCandles(orb);
   const faults=new Set<string>();
   const features=new MarketFeatures(id=>faults.add(id));
@@ -485,6 +487,45 @@ export async function dhanSource():Promise<DataSource>{
     }};
     latest.onclick=()=>{seek(null);if(binary)sync();};
     let displayed:Frame|undefined;
+    // Only a supervised typed replay verifies its dated option contract.
+    const contract=first.map.data.contract;
+    // Bind to this archive's position manifest, including the actual dataset revision,
+    // epoch and source ordinals. Compute once, only if the user requests a join.
+    let capture='',started=false;
+    if(typed&&contract)chartCursor=()=>{
+      if(!started){
+        started=true;
+        const manifest=provenance.map(p=>[p.dataset_revision,p.epoch,p.ingest_ts_ns,p.seq_no,p.subindex,
+          p.wire_subindex,p.source_seq].map(v=>v==null?'':String(v)));
+        if(crypto.subtle)void crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(manifest)))
+          .then(bytes=>{capture=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');})
+          .catch(()=>{capture='';});
+      }
+      if(!capture)return null;
+      const current=replaying()?displayed:frames[index];
+      if(closed||!current?.cursor||current.map.data.gapBefore||
+        document.getElementById('phase26-feed')?.dataset.state==='held'||
+        (replaying()&&(!seeking||current.mapper.time>pageNow())))return null;
+      return {contract,stamp:current.cursor.stamp,capture,book:current.mapper,
+        microprice:current.map.data.microprice,
+        recent:tape?(from?:number)=>tape.recent(current.mapper.time,from):undefined,
+        trail:()=>{
+          const out:Frame['mapper'][]=[];
+          for(let j=frames.lastIndexOf(current);j>=0&&out.length<64;j--){
+            const f=frames[j];if(!f.cursor||f.cursor.identity!==current.cursor!.identity)break;
+            out.push(f.mapper);if(f.map.data.gapBefore)break;
+          }
+          return out.reverse();
+        },
+        first:frames[0]?.cursor?.stamp,last:frames[index]?.cursor?.stamp,
+        seek:stamp=>{
+          if(stamp===null){latest.click();return;}
+          let i=index;
+          while(i>=0&&(!frames[i]?.cursor||BigInt(frames[i].cursor!.stamp)>BigInt(stamp)))i--;
+          if(i<0)throw Error('Outside retained premium history');
+          slider.value=String(i);slider.dispatchEvent(new Event('input'));
+        }};
+    };
     let shown=-1;let lastSample=-1;
     function sync(){
       slider.max=String(index);slider.disabled=index===0;

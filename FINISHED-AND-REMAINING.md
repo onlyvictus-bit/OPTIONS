@@ -4,6 +4,10 @@
 
 [File index](FILEINDEX.md) · [Six-part integration plan](docs/fable/PLAN.md) · [Install instructions](INDIA.md) · [Earlier published snapshot](https://github.com/onlyvictus-bit/OPTIONS/tree/e7c975105e2a2cdd42289428c22dc8eca6866da1) · [Earlier release ZIP](https://github.com/onlyvictus-bit/OPTIONS/archive/e7c975105e2a2cdd42289428c22dc8eca6866da1.zip)
 
+## GEX offline session update
+
+[Run G1 and G2](GEX-OFFLINE.md). Pinned master validation, a futures reference, historical chain metrics and a separate chart report viewer are implemented. The synthetic index and stock fixtures exercise 91 minutes each. The viewer does not establish alignment with the current depth chart. Automatic feed normalization, continuous rollover, calibrated scores, performance qualification and trading guidance remain open.
+
 ## Current build and decision
 
 **Phase 3 is paused after offline hardening. Remaining Phase 3 work is deferred to a future build.** The original LiquidityMapperFast chart and DepthLens integration remain in place. The tested data paths passed. The rendering target failed. Phase 4 analytics have not started.
@@ -159,3 +163,53 @@ Use the [index generator](work/options_fileindex.py) from a Git checkout with Py
 **2.6D partial.** The [benchmark](backend/phase26_bench.py) ran on AMD Radeon 780M via Direct3D 11 with software fallback disabled. With 320 identical synthetic books, render=batched reduced whole column messages from 91 to 16 and raster replies from 141 to 93. Chromium process CPU fell from 42.91 to 36.56 seconds. Animation callbacks fell from 55.43 to 54.35 per second and p99 increased from 33.4 to 50.0 ms. Keep this mode opt-in. The speed target remains unmet. See the [decision record](docs/fable/PLAN.md#phase-26b-and-26d-follow-up). No live qualification.
 
 The first comparison exposed a stale minute when the 120 ms timer skipped a boundary. Both schedules now refresh immediately on rollover. In the corrected 320-book hardware comparison the default schedule recorded 54.04 animation callbacks/s, 49.9 ms p99, 42.75 CPU seconds and 142 raster replies. The batched option recorded 54.78 animation callbacks/s, 33.5 ms p99, 35.67 CPU seconds and 95 raster replies. At books 60, 121, 240 and 320 the shared two-minute windows matched across all 3,456,000 rendered RGBA bytes at 600 × 360. Small floating-point differences remained in the input grids. Keep the option off by default pending repeatable frame-time gains and wider coverage.
+
+
+## GEX One Chart | offline verification
+
+Working on synthetic data at base 2641dea plus local edits: linked and independent views, separate premium chart, filtered expiry exposure, signed and unsigned profiles, OI versus volume sensitivity, paper scenarios, journal and stale lock. Three 375-frame reports passed. Independent checks bracketed all 6,504 reported crossings. See GEX-Implementation-Checkpoint.md in the evidence package for scope and reproduction.
+
+Remaining: prove feed and calendar semantics, original momentum parity, native tool and cursor coverage, persistent history, strategy outcomes with costs, full event stress and sustained physical GPU qualification. No release approval. Prior evidence below or above relates to earlier revisions.
+
+
+## MCX historical research and cursor verification
+
+Original host verified on one archived 14 July 2026 GOLD watch snapshot. 21 priced July options representing 7,613 of 8,487 reported contracts. August and September withheld. Independent Python check confirmed the reported July sign change. 63 scoped tests passed. Separate synthetic equity tests verified 88 original and 88 changed-IV composite comparisons, an in-range linked seek, return to latest and rejection beyond retained depth. Pending real synchronized history, trustworthy OI units and full contract metadata, native tool matrix, persistent replay, hardware and longer studies. This supersedes the previous proxy-only score status for eligible single-expiry equity chains.
+
+## P0 offline continuation · 28 December 2026
+
+Linked replay now carries the premium book microprice, a bounded book trail and eight source-labelled tape rows into One chart. A 200-level synthetic stream matched 181 microprices and the browser matched the sampled historical and latest weighted depth, band quantities and tape. Board totals checked over three expiries. The paper horizon and expiry curves use the same costs as the scenario log. Headless AMD D3D11 acceleration observed. The separate archived GOLD snapshot has no usable depth. No MCX depth link, visual equivalence or long-session certification is implied. See GEX-P0-Checkpoint.md and GEX-P0-Evidence.zip in the delivery folder.
+
+## P0B offline acceptance · 28 December 2026
+
+The India build passed 67 Node, 116 Python and seven Rust tests. Independent analysis of the stored synthetic reports checked 13,350 contract Greek sets, 356 aggregate and expiry exposure pairs, 712 wall selections, 267 expiry payout minima and 356 reported sign crossings. A separate Black-76 sweep matched the 14 July GOLD snapshot. No matched GOLD depth was available. The generic frontend omits One chart. Build with VITE_DHAN=1 for isolated offline testing. The correct India walkthrough restored the original controls. Confirmed absorption, real multi-instrument synchronization, exact HTML parity and full-day stability remain open. GEX-P0B-Checkpoint.md records the scope. No live or recorder changes.
+
+## P0C · offline multi-book and ORB follow-up
+
+A synthetic session exercised 31 matched futures, CE and PE observations, three different retained widths, seeks and rejection of an incomplete group. The ORB study now distinguishes completed five-minute candles from samples. Keep the prior order-flow interpretation. Visible queue refills and trades at unchanged touches are proxies. The archive search again found 300 GOLD records with zero buy and sell prices and quantities. Real GOLD depth, exchange event continuity, confirmed absorption, actual fills, full-day qualification and live testing remain open. See GEX-P0C-Checkpoint.md and the associated evidence package. Live explicitly deferred.
+
+## P0D · archived MCX option quotes and replay outcomes
+
+Open One chart and choose MCX-GOLD-L1.json. The independent historical view reads the archived MCX response locally, checks its SHA-256, validates fields and exposes two-sided quotes, last-traded legs and all legs. The archived request supplies symbol and expiry. The hash protects the response against accidental changes but cannot authenticate the supplied URL. Confirmed 14 July 2026 15:54:59 IST, 29 July expiry, 166 strikes, 332 legs, 84 valid two-sided and 40 with volume and last price. This supersedes earlier statements about missing top-of-book quotes. The separate market watch has no usable queues. Do not join the two snapshots or treat cumulative volume as prints.
+
+The offline synthetic replay checked 93 microprices in 31 three-instrument groups. On the last 64 books and eight observed prints, paired refill takes the minimum of depletion, eligible print volume inside the interval and next-book recovery at the same touch. Bid 200 and ask 800 in eight intervals are absorption proxies. ORB study accepts one active trial, re-arms inside the range and tests subsequent completed bars against midpoint and 2R. At 09:40 IST a downside close preceded a 09:55 stop touch. Rewind, missing bars, both touches and target-only were exercised in the browser. These are synthetic underlying observations. No fill, profit or real GOLD event sequence is established. Historical multilevel GOLD books, continuous trades, synchronized opening bars and full-day qualification remain open. See GEX-P0D-Checkpoint.md.
+
+## P0E · read-only ORB verification and contract directory
+
+One chart accepts dhan-contracts-v1 reference files and orb-window-v1 historical futures or underlying windows. The scoped master export passes explicitly selected, unexpired contracts through the existing strict Phase 1 parser. A mixed-date public CSV failed the strict import as expected. Raw ticks remain in source units. The directory exercises both 0 and -0.01 futures strike placeholders and rejects nonpositive option strikes. Checked 4,386 GOLD and 4,147 NIFTY contracts across 30 option expiries in Chromium.
+
+Three read-only samples from the already running local ORB client were passed through the file input by an isolated test harness. All three displayed microprices matched the last retained book. Stale last trades continued to block the live trading view. No automatic permanent feed was enabled. No recorder controls or subscriptions changed. The host raw replay index was intentionally absent during file tests.
+
+GOLD 559933, 5 February 2027 expiry. Two retained windows captured 28 December 2026 overlap by 126 exact records. The 2,274 observations include repeated trade fields. Seven invalid ladders excluded two receipt groups. The last valid state of each remaining millisecond produced 449 states and 445 eligible transitions after gap resets. Visible refill was 1 bid and 4 ask, touch OFI +21. Only one cumulative volume increase occurred. Absorption remains unconfirmed. The 818 minute bars start at the declared 09:00 IST open. The upside 09:55 close reached its 2R reference in the five-minute bar ending 10:10. This is a historical barrier check with no execution inference.
+
+Real synchronized CE and PE depth, a complete trade tape, exchange continuity and live-fresh qualification remain open. Full-day and physical GPU tests were excluded. Evidence and scoped export scripts are in GEX-P0E-Evidence.zip. See GEX-P0E-Checkpoint.md.
+
+## P0F · PARTIAL · Offline only
+
+Verified capture and quote rejection tests, linked 5/200/20 futures/CE/PE depth, independent microprices and GEX sweeps, one-expiry GammaGEX score parity, selected chart continuity, sampled GOLD liquidity and ORB touch observations. The evidence package includes pre-edit and post-edit recovery snapshots.
+
+Open gates include continuous matching GOLD derivative books and aggressor prints, multiple actual market sessions, calibrated trade and risk comparisons, complete replay state, full chart parity and sustained physical GPU performance. Do not use simulated scores, outcome touches or displayed replenishment as proof of a trading edge. See the local GEX-P0F-Checkpoint.md.
+
+## P0F continuation · PARTIAL
+
+Completed tested additions for premium pressure, retests, paper costs, IV horizons, eight visible checks, purged comparison mechanics and reconstructed book balances. Open gates include real GOLD futures plus options tape continuity, full ORB variant coverage, calibrated decision inputs, real quote-based walk-forward results and complete long-duration analytical replay. The offline evidence is separate from the original P0F checkpoint. See GEX-P0F-Continuation.md.

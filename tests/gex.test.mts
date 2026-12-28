@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calculateGex,readChain,type Chain} from '../backend/gex.ts';
+import {calculateGex,calculatePositionMode,impliedVolatility,priceOption,readChain,type Chain} from '../backend/gex.ts';
+
+test('BSM prices preserve put-call parity and bounded IV inversion',()=>{
+  const call=priceOption(100,100,.2,1,'CE',.05),put=priceOption(100,100,.2,1,'PE',.05);
+  assert.ok(Math.abs(call.price-10.450575)<.00001);
+  assert.ok(Math.abs(put.price-5.573526)<.00001);
+  assert.ok(Math.abs((call.price-put.price)-(100-100*Math.exp(-.05)))<1e-9);
+  assert.ok(Math.abs((impliedVolatility(call.price,100,100,1,'CE',.05)??0)-.2)<1e-7);
+  assert.equal(impliedVolatility(101,100,100,1,'CE',.05),null);
+  assert.ok(call.gamma>0&&call.vega>0&&Number.isFinite(call.theta)&&Number.isFinite(call.vanna)&&Number.isFinite(call.charm));
+});
+test('BSM wing price and delta retain their normal-distribution tail',()=>{
+  // Reference values from the complementary error function.
+  const wing=priceOption(100,300,.2,1,'CE'),put=priceOption(300,100,.2,1,'PE');
+  assert.ok(Math.abs(wing.price-1.1685827631371977e-7)<1e-17);
+  assert.ok(Math.abs(wing.delta-3.4633626679185717e-8)<1e-18);
+  assert.ok(Math.abs(wing.price-put.price)<1e-17);
+  const extreme=priceOption(600,100,.2,1,'PE');
+  assert.ok(extreme.price>0&&extreme.delta<0);
+});
 
 function fixture():Chain {
   const day='2025-12-30',segment='NSE_FNO',underlying='INDEX-DEMO';
@@ -26,6 +45,12 @@ test('near-expiry pair hidden inside one coarse interval',()=>{
   assert.equal(r.flips.length,2);
   assert.ok(Math.abs(r.flips[0]-25049.944)<0.002);
   assert.ok(Math.abs(r.flips[1]-25149.944)<0.002);
+  assert.deepEqual(r.expiries[0].flips,r.flips);
+  assert.deepEqual(r.expiries[0].maxPain.levels,[25000,25100]);
+  assert.equal(r.flipDiagnostics.length,2);
+  // The sparse fixture does not bracket both 25-delta points.  Missing skew
+  // is explicit rather than fabricated.
+  assert.equal(r.expiries[0].skew25d,null);
 });
 test('per-leg size and non-index identity on BSE with exact NDJSON roundtrip',()=>{
   const c=fixture(),a=calculateGex(c);
@@ -83,6 +108,12 @@ const cases:Record<string,(c:Chain)=>void>={
 for(const [name,change] of Object.entries(cases)) test('blocks '+name,()=>{
   const c=fixture();change(c);assert.throws(()=>calculateGex(c));
 });
+test('max pain fails closed when a settlement total would lose numeric precision',()=>{
+  const c=fixture();
+  c.contracts[0].instrument.lot_quanta=1n;
+  c.quotes[0].oi='9007199254740000';
+  assert.throws(()=>calculateGex(c),/settlement amount precision overflow/);
+});
 function book(c:Chain,depth:number) {
   const levels=Math.min(20,depth);
   const rows=['bid','ask'].flatMap(side=>Array.from({length:levels},(_,j)=>({
@@ -107,4 +138,38 @@ test('optional projection joins preserve 5/20/200 depth provenance without chang
   assert.throws(()=>calculateGex(c),/book identity/);
   c.optionBooks=[book(c,20).replace(c.asOf,String(BigInt(c.asOf)+1n))];
   assert.throws(()=>calculateGex(c),/book clock/);
+});
+
+test('OI plus validated interval volume is explicit, complete, and never treats a cumulative counter as an increment',()=>{
+  const c=fixture(),keys=Object.fromEntries(c.quotes.map(q=>[q.key,'0']));
+  const baseline=calculateGex(c);
+  const zero=calculatePositionMode(c,'OI_PLUS_VOLUME',keys).calculation;
+  assert.equal(zero.net,baseline.net);
+  const increments=Object.fromEntries(c.quotes.map((q,i)=>[q.key,String((i+1)*10)]));
+  const withVolume=calculatePositionMode(c,'OI_PLUS_VOLUME',increments).calculation;
+  assert.ok(withVolume.gross>baseline.gross);
+  assert.throws(()=>calculatePositionMode(c,'OI_PLUS_VOLUME',{[c.quotes[0].key]:'1'}),/coverage/);
+  assert.throws(()=>calculatePositionMode(c,'OI_PLUS_VOLUME',Object.fromEntries(c.quotes.map(q=>[q.key,'18446744073709551615']))),/overflow/);
+});
+test('13:46 expiry sweep refines two adjacent wing crossings independently bracketed by sign',()=>{
+ const c=fixture(),source=c.contracts[0],q=c.quotes[0];
+ c.spot.price=25218.05;c.settlement[c.day]=String(BigInt(c.asOf)+104n*60000000000n);
+ // Shift the dated session back instead, so expiry remains in its continuous window.
+ const back=94n*60000000000n;
+ c.asOf=String(BigInt(c.asOf)-back);c.spot.observed=c.spot.available=c.asOf;
+ c.settlement[c.day]=String(BigInt(c.settlement[c.day])-back);
+ c.contracts=[];c.quotes=[];
+ for(let i=2;i<52;i++){
+   const a=structuredClone(source),right=i%2?'PE':'CE',strike=24400+50*Math.floor((i-2)/2);
+   const key='NSE_FNO:'+i;
+   Object.assign(a.instrument,{key,native_id:String(i),lot_quanta:50n});
+   Object.assign(a.extension,{key,strike:String(strike),right});
+   const iv=.18+.04*Math.sin(271/60)+.02*Math.abs(strike-c.spot.price)/25000;
+   const d=(strike-c.spot.price-(right==='CE'?100:-100))/50;
+   const oi=String(Math.trunc(1000+10000*Math.exp(-d*d)+100*Math.cos(271/6+i)));
+   c.contracts.push(a);c.quotes.push({...q,key,iv,oi,observed:c.asOf,available:c.asOf,oiObserved:c.asOf});
+ }
+ const r=calculateGex(c);
+ assert.equal(r.flips.length,9);
+ for(const [i,v] of [25539.81389,25548.86061].entries())assert.ok(Math.abs(r.flips[i+7]-v)<.0001);
 });
