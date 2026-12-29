@@ -9,7 +9,7 @@ export type Report={schema:string;policyHash:string;inputHash:string;ordinal:num
   ((Result&{status:'RESEARCH'})|{status:'BLOCKED';levels:null;reason:string});
 type Point={asOf:string;levels:{segment:string;underlying:string;master:string;calendar:string}|null;
   metrics?:{validUntil:string;capture:string|null;sequenceCoverage:string;options:Pick<PaperOption,'key'|'strike'|'expiry'|'right'|'lot'|'tick'>[]}};
-export type GexCursor={contract:Record<string,unknown>;stamp:string;capture:string;book?:import('./gex-cockpit-model.ts').DepthBook;
+export type GexCursor={contract:Record<string,unknown>;stamp:string;capture:string;epoch?:string;uniqueReceipt?:boolean;book?:import('./gex-cockpit-model.ts').DepthBook;
   recent?:(from?:number)=>{time:number;price:number;qty:number;side:string;estimated:boolean}[];
   trail?:()=>(import('./gex-cockpit-model.ts').DepthBook & {time:number})[];microprice?:string;
   seek?:(stamp:string|null)=>void;first?:string;last?:string};

@@ -1,4 +1,5 @@
 // Pure paper research calculations. No broker calls, order routing, or inferred fills.
+import {levelsOf} from '../src/shared/profile.ts';
 import {priceOption} from './gex.ts';
 
 export type PaperRight='CE'|'PE';
@@ -205,4 +206,175 @@ export function assessObservedPaperExit(option:PaperOption,lots:number,quote:Pap
     if(quote.availableUnits!==undefined&&(!Number.isSafeInteger(quote.availableUnits)||quote.availableUnits<units))return {status:'BLOCKED',reason:'insufficient displayed exit depth',exitPremium:null,units:null};
     return {status:'OBSERVED_QUOTE',reason:'displayed bid only, not a confirmed fill',exitPremium:quote.bid,units};
   }catch(error){return {status:'BLOCKED',reason:error instanceof Error?error.message:'invalid observed quote',exitPremium:null,units:null};}
+}
+
+import {walkForward,type ResearchRecord} from './gex-research.ts';
+import type {synchronizedDepth} from './gex-session.ts';
+
+type Print={id:string;key:string;source:string;sequence:string;exchange:string;received:string;price:number;qty:number;side:string};
+export function classifiedTape(rows:Print[],key:string,start:bigint,end:bigint,tick:number){
+ const seen=new Map<string,string>(),levels=new Map<number,{buy:number;sell:number}>();
+ let previousExchange=start,last=start,seq:bigint|undefined,buy=0,sell=0,first=0,final=0,early=0,late=0;
+ if(!(tick>0&&Number.isFinite(tick)&&end>start))throw Error('Invalid tape window');
+ for(const t of rows){
+   const received=ns(t.received,'receipt'),exchange=ns(t.exchange,'exchange'),n=ns(t.sequence,'tape sequence');
+   if(typeof t.id!=='string'||!t.id.trim()||typeof t.sequence!=='string'||typeof t.exchange!=='string'||typeof t.received!=='string'||!Number.isSafeInteger(Math.round(t.price/tick))||t.key!==key||t.source!=='classified'||!Number.isSafeInteger(t.qty)||t.qty<1||
+     !validPrice(t.price)||Math.abs(t.price/tick-Math.round(t.price/tick))>1e-7||
+     (t.side!=='buy'&&t.side!=='sell')||exchange<=start||exchange>received||received>end)throw Error('Invalid classified trade');
+   const payload=JSON.stringify([t.sequence,t.exchange,t.price,t.qty,t.side]);
+   if(seen.has(t.id)){
+     if(seen.get(t.id)!==payload)throw Error('Conflicting trade ID');
+     continue;
+   }
+   if(exchange<previousExchange||received<last||seq!==undefined&&n!==seq+1n)throw Error('Tape regression or gap');
+   previousExchange=exchange;seen.set(t.id,payload);seq=n;last=received;
+   const k=Math.round(t.price/tick),level=levels.get(k)??{buy:0,sell:0};
+   level[t.side]+=t.qty;levels.set(k,level);
+   if(t.side==='buy')buy+=t.qty;else sell+=t.qty;
+   if(2n*exchange<start+end)early+=t.qty;else late+=t.qty;
+   first ||= t.price;final=t.price;
+ }
+ if(!Number.isSafeInteger(buy+sell))throw Error('Tape overflow');
+ const delta=buy-sell,volumes=new Map<number,number>();
+ let vwap=0,variance=0;
+ for(const [k,v] of levels){volumes.set(k,v.buy+v.sell);vwap+=k*tick*((v.buy+v.sell)/(buy+sell));}
+ for(const [k,v] of volumes)variance+=(k*tick-vwap)**2*(v/(buy+sell));
+ return {buy,sell,delta,first,final,volumeChange:late-early,tick,profile:levelsOf(volumes,tick,.7),
+   vwap:seen.size?vwap:null,deviation:seen.size?Math.sqrt(variance):null,count:seen.size,levels,last,divergence:(final-first)*delta<0,
+   exhaustionWatch:early>late&&late>0&&delta*(final-first)<=0,speed:1e9*seen.size/Number(end-start)};
+}
+
+// Separate, capture-bound paper evidence. Imported reports cannot set pass flags.
+export type SourceAudit={
+ kind:'synthetic'|'contract-note';classifier:string;broker:string;reference:string;currency:'INR';
+ lines:{name:string;entry:number;exit:number}[];
+};
+export function reconcileCharges(a:SourceAudit,entry:number,exit:number){
+ const label=(v:string)=>typeof v==='string'&&v.trim().length>0&&v.length<=96&&!/[\x00-\x1f]/.test(v);
+ if(!a||!['synthetic','contract-note'].includes(a.kind)||a.currency!=='INR'||
+    ![a.classifier,a.broker,a.reference].every(label)||!Array.isArray(a.lines)||!a.lines.length||a.lines.length>64)
+   throw Error('Missing classifier or broker reference');
+ const names=new Set<string>();
+ let buy=0,sell=0;
+ for(const row of a.lines){
+   if(!label(row.name)||names.has(row.name.trim().toLowerCase())||![row.entry,row.exit].every(n=>Number.isSafeInteger(n)&&n>=0))
+     throw Error('Invalid or repeated charge line');
+   names.add(row.name.trim().toLowerCase());buy+=row.entry;sell+=row.exit;
+ }
+ if(!Number.isSafeInteger(buy+sell)||buy/100!==entry||sell/100!==exit)throw Error('Charges do not reconcile');
+ return {buy,sell,total:buy+sell};
+}
+export type DecisionEvidence={
+ audit?:SourceAudit;
+ inputHash:string;capture:string;asOf:string;futureKey:string;dataset:string;epoch:string;
+ tape?:{source:string;start:string;through:string;trades:Print[]};
+ execution?:{key?:string;source:string;validFrom:string;validUntil:string;unit:'units'|'lots';maxSpreadTicks:number;lots:number;
+   costs:PaperCosts;maxDebit:number;minimumNetRR:number;holdNs:string};
+ research?:{source:string;modelVersion:string;warmup:number;width:number;minimumSettled:number;records:(ResearchRecord&{end:string})[]};
+};
+type DecisionInput={inputHash:string;capture:string|null;asOf:string;sessionOpen:string;sessionClose:string;futureKey:string;
+ underlying:string;side:PaperRight|null;spot:number;stop:number|null;target:number|null;maxAge:string;
+ books:ReturnType<typeof synchronizedDepth>['books'];options:PaperOption[];rate:number;dividend:number;
+ volume:Record<string,string>|null;modelVersion:string};
+export function decisionEvidence(d:DecisionInput,e?:DecisionEvidence){
+ const result={flow:false,contract:false,risk:false,history:false,notes:[] as string[],tape:null as ReturnType<typeof classifiedTape>|null,
+   selected:null as PaperCandidate|null,maximumLoss:null as number|null};
+ if(!e){result.notes.push('No linked evidence file');return result;}
+ const future=d.books.find(b=>b.key===d.futureKey&&b.kind==='FUT'),now=BigInt(d.asOf),age=BigInt(d.maxAge);
+ if(!future||!d.capture||d.capture!==e.capture||d.inputHash!==e.inputHash||e.asOf!==d.asOf||e.futureKey!==d.futureKey||
+    e.dataset!==future.dataset||e.epoch!==future.epoch||d.books.some(b=>b.dataset!==e.dataset||b.epoch!==e.epoch||
+    BigInt(b.received)>now||now-BigInt(b.received)>age)){
+   result.notes.push('Evidence identity, clock or recovery mismatch');return result;
+ }
+ if(e.audit!==undefined){
+   try{
+     if(!e.execution?.key||!e.tape)throw Error('Unbound source reference');
+     reconcileCharges(e.audit,e.execution.costs.entryFixed,e.execution.costs.exitFixed);
+   }catch(err){result.notes.push(String(err));return result;}
+ }
+ const dir=d.side==='CE'?1:-1;
+ try{
+   const t=e.tape;
+   if(!t?.source.trim()||t.through!==d.asOf||ns(t.start,'start')<BigInt(d.sessionOpen))throw Error('Incomplete futures tape');
+   const tape=classifiedTape(t.trades,d.futureKey,BigInt(t.start),now,future.tick);
+   result.tape=tape;
+   if(e.audit)result.notes.push('Classified by '+e.audit.classifier+' · venue side · '+(e.audit.kind==='synthetic'?'SYNTHETIC':'declared, unverified'));
+   else result.notes.push('Classifier unverified · supplied tape label '+t.source.slice(0,96));
+   result.flow=!!d.side&&now-tape.last<=age&&dir*tape.delta>0&&!tape.divergence&&!tape.exhaustionWatch;
+   if(tape.vwap!==null)result.notes.push('Futures window VWAP '+tape.vwap.toFixed(4)+' ± '+tape.deviation!.toFixed(4));
+   if(tape.profile)result.notes.push('Volume rows · POC / VAH / VAL '+[tape.profile.poc,tape.profile.vah,tape.profile.val].map(x=>x.toFixed(4)).join(' / '));
+   result.notes.push('Classified futures Δ '+tape.delta+' · '+tape.count+' trades'+(tape.divergence?' · divergence':'')+(tape.exhaustionWatch?' · slowing with no progress':''));
+ }catch(err){result.notes.push(String(err));}
+ try{
+   const p=e.execution;
+   if(!p?.source.trim()||ns(p.validFrom,'cost')>now||ns(p.validUntil,'cost')<now||
+      !['units','lots'].includes(p.unit)||!Number.isSafeInteger(p.maxSpreadTicks)||p.maxSpreadTicks<1||
+      !Number.isSafeInteger(p.lots)||p.lots<1||!(p.maxDebit>0&&Number.isFinite(p.maxDebit))||
+      !d.side||!d.stop||!d.target)throw Error('Missing dated costs, quantity policy or bracket');
+   const end=now+ns(p.holdNs,'hold');
+   if(end<=now||end>=BigInt(d.sessionClose)||end>BigInt(p.validUntil))throw Error('Outside session or cost validity');
+   const options:PaperOption[]=[];
+   const byKey=new Map(d.books.map(b=>[b.key,b]));
+   const legs=new Map(d.options.map(o=>[o.expiry+'|'+o.strike+'|'+o.right,o]));
+   if(legs.size!==d.options.length||byKey.size!==d.books.length)throw Error('Ambiguous execution legs');
+   let inconsistent=0;
+   for(const o of d.options){
+     if(p.key!==undefined&&p.key!==o.key)continue;
+     const book=byKey.get(o.key);
+     if(book&&(book.kind!==o.right||book.strike!==o.strike||book.expiry!==o.expiry||book.tick!==o.tick))continue;
+     if(!book||o.right!==d.side||!o.ask||!o.bid||o.units<=0||!d.volume?.[o.key]||BigInt(d.volume[o.key])<=0n||
+       !(o.iv>0&&o.gamma>=0&&o.delta*dir>0&&Number.isFinite(o.delta+o.gamma+o.vega+o.theta))||
+       o.ask<=o.bid||o.ask-o.bid>o.tick*(p.maxSpreadTicks+1e-7)||BigInt(o.observed)>now||now-BigInt(o.observed)>age||
+       BigInt(o.settlement)<=end||Math.abs(o.bid-book.bids[0][0])>o.tick*1e-6||Math.abs(o.ask-book.asks[0][0])>o.tick*1e-6)continue;
+     // European cash-spot BSM only. A long call minus a long put
+     // must bracket the discounted forward difference at executable touches.
+     const other=legs.get(o.expiry+'|'+o.strike+'|'+(o.right==='CE'?'PE':'CE'));
+     const pair=other&&byKey.get(other.key);
+     if(!other||!pair||other.settlement!==o.settlement||other.lot!==o.lot||pair.tick!==other.tick||
+       pair.kind!==other.right||pair.strike!==o.strike||pair.expiry!==o.expiry||
+       !validPrice(other.bid)||!validPrice(other.ask)||other.bid>=other.ask||
+       BigInt(other.observed)>now||now-BigInt(other.observed)>age||
+       Math.abs(pair.bids[0][0]-other.bid)>other.tick*1e-6||Math.abs(pair.asks[0][0]-other.ask)>other.tick*1e-6)continue;
+     const years=Number(BigInt(o.settlement)-now)/Number(yearNs);
+     const difference=d.spot*Math.exp(-d.dividend*years)-o.strike*Math.exp(-d.rate*years);
+     const low=o.right==='CE'?o.bid-other.ask:other.bid-o.ask;
+     const high=o.right==='CE'?o.ask-other.bid:other.ask-o.bid;
+     const epsilon=1e-7*Math.max(o.tick,other.tick);
+     if(!Number.isFinite(difference)||difference<low-epsilon||difference>high+epsilon){inconsistent++;continue;}
+     const factor=p.unit==='lots'?o.lot:1,askUnits=book.asks[0][1]*factor,bidUnits=book.bids[0][1]*factor;
+     if([askUnits,bidUnits].every(n=>Number.isSafeInteger(n)&&n>=o.lot*p.lots))options.push({...o,askUnits});
+   }
+   if(inconsistent)result.notes.push(inconsistent+' paired quotes outside modeled put-call parity');
+   result.contract=options.length>0;
+   const comparison=comparePaperContracts({options,underlying:d.underlying,right:d.side,spotEntry:d.spot,spotTarget:d.target,
+     spotStop:d.stop,entryAt:d.asOf,targetAt:String(end),stopAt:String(end),lots:p.lots,minimumNetRR:p.minimumNetRR,
+     maxQuoteAgeNs:d.maxAge,costs:p.costs,rate:d.rate,dividend:d.dividend,requireAskDepth:true,maxDebit:p.maxDebit});
+   const best=comparison.candidates.find(c=>c.status==='ELIGIBLE');
+   if(!best)throw Error(comparison.reasons.join(' · '));
+   const units=options.find(o=>o.key===best.key)!.lot*p.lots;
+   result.maximumLoss=best.entryPremium!*units+cost(units,p.costs);
+   result.selected=best;result.risk=true;
+   if(e.audit){
+     const a=e.audit,fees=reconcileCharges(a,p.costs.entryFixed,p.costs.exitFixed);
+     result.notes.push((a.kind==='synthetic'?'SYNTHETIC':'Unverified contract note')+' · '+a.broker+' · '+a.reference+' · '+best.key+' · '+units+' units',
+       'Recorded charges ₹'+(fees.total/100).toFixed(2)+' · entry ₹'+(fees.buy/100).toFixed(2)+' / exit ₹'+(fees.sell/100).toFixed(2),
+       a.lines.map(x=>x.name+' ₹'+((x.entry+x.exit)/100).toFixed(2)).join(' · '));
+   }else result.notes.push('Broker charges unavailable · modeled fees ₹'+(p.costs.entryFixed+p.costs.exitFixed).toFixed(2));
+   result.notes.push('Estimated round-trip slippage ₹'+(units*2*p.costs.perUnitSlippage).toFixed(2)+' · no fill assumed');
+ }catch(err){result.notes.push(String(err));}
+ try{
+   const h=e.research;
+   if(!h?.source.trim()||!d.side||h.modelVersion!==d.modelVersion||!Number.isSafeInteger(h.minimumSettled)||h.minimumSettled<1||
+     h.records.some(r=>r.underlying!==d.underlying||r.right!==d.side||r.modelVersion!==h.modelVersion||BigInt(r.end)>=BigInt(d.sessionOpen)||
+       !['ORB','ORB+P0F'].includes(r.strategy)||r.inputHash===d.inputHash||r.costs<=0))throw Error('No comparable prior-session evidence');
+   const folds=walkForward(h.records,h.warmup,h.width);
+   let n=0,net=0,baseline=0;
+   for(const fold of folds){
+     const candidate=fold.scores.find(s=>s.strategy==='ORB+P0F')!;
+     n+=candidate.settled;net+=candidate.net;baseline+=fold.scores.find(s=>s.strategy==='ORB')!.net;
+   }
+   result.history=n>=h.minimumSettled&&Number.isFinite(net)&&net>0&&net>baseline;
+   result.notes.push(n+' held-out observations · research comparison only');
+ }catch(err){result.notes.push(String(err));}
+ return result;
 }

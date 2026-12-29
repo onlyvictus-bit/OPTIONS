@@ -129,7 +129,8 @@ export function mountPaperDesk(host:HTMLElement,initial:PaperDeskSnapshot):Paper
         const req=request(target1.valueAsNumber),o=req.options.find(x=>x.key===selected)!;
         const units=o.lot*req.lots,base=req.spotEntry;
         const move=base*o.iv*Math.sqrt(hold.valueAsNumber/(365*1440));
-        const spots=[...new Set([-100,-50,-move,0,move,50,100].map(n=>base+n).concat([req.spotTarget,req.spotStop,target2.valueAsNumber]))].filter(n=>n>0).sort((a,b)=>a-b);
+        const atr=snapshot.marks?.atr;
+        const spots=[...new Set([-100,-50,-move,0,move,50,100,...(atr?[-atr,atr]:[])].map(n=>base+n).concat([req.spotTarget,req.spotStop,target2.valueAsNumber]))].filter(n=>n>0).sort((a,b)=>a-b);
         const grid=paperWhatIf(req,selected,spots,[-shift,0,shift]);
         const feesTotal=req.costs.entryFixed+req.costs.exitFixed+2*units*req.costs.perUnitSlippage;
         const debit=o.ask!*units+feesTotal;

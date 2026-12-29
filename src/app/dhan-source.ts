@@ -491,6 +491,13 @@ export async function dhanSource():Promise<DataSource>{
     const contract=first.map.data.contract;
     // Bind to this archive's position manifest, including the actual dataset revision,
     // epoch and source ordinals. Compute once, only if the user requests a join.
+    // A receipt alone cannot select one of two events sharing that nanosecond.
+    // Consult the full manifest, including future collisions outside the retained window.
+    const ambiguous=new Set<string>();
+    if(typed)for(let n=1;n<provenance.length;n++){
+      const stamp=provenance[n].ingest_ts_ns;
+      if(stamp&&stamp===provenance[n-1].ingest_ts_ns)ambiguous.add(stamp);
+    }
     let capture='',started=false;
     if(typed&&contract)chartCursor=()=>{
       if(!started){
@@ -507,6 +514,7 @@ export async function dhanSource():Promise<DataSource>{
         document.getElementById('phase26-feed')?.dataset.state==='held'||
         (replaying()&&(!seeking||current.mapper.time>pageNow())))return null;
       return {contract,stamp:current.cursor.stamp,capture,book:current.mapper,
+        epoch:String(current.map.data.epoch),uniqueReceipt:!ambiguous.has(current.cursor.stamp),
         microprice:current.map.data.microprice,
         recent:tape?(from?:number)=>tape.recent(current.mapper.time,from):undefined,
         trail:()=>{

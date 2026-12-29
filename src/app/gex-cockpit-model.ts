@@ -366,11 +366,68 @@ export function rangeSequence(bars:readonly ClosedRangeBar[]){
  });
 }
 
-export function paperGates(g:{healthy:boolean;side:'CE'|'PE'|null;trap:boolean;room:boolean;flow:boolean;environment:boolean;contract:boolean;risk:boolean;history:boolean}){
+export function paperGates(g:{healthy:boolean;side:'CE'|'PE'|null;trap:boolean;room:boolean;flow:boolean;environment:boolean;contract:boolean;risk:boolean;history:boolean;invalidated?:boolean;caution?:boolean}){
  const gates:[string,boolean][]=[['Fresh linked data',g.healthy],['Outside close',!!g.side&&!g.trap],['Room to wall ≥ 2R',g.room],
    ['Confirmed futures flow',g.flow],['Signed OI and IV',g.environment],['Execution depth',g.contract],['Costed risk',g.risk],['Historical validation',g.history]];
  const missing=gates.filter(([,ok])=>!ok).map(([name])=>name);
- const state=!g.healthy?'BLOCKED':g.trap?'POTENTIAL TRAP':!g.side||!g.room||!g.flow||!g.environment?'WAIT':
+ const state=!g.healthy?'BLOCKED':g.trap?'POTENTIAL TRAP':g.invalidated?'INVALIDATED':g.caution?'CAUTION':!g.side||!g.room||!g.flow||!g.environment?'WAIT':
    !g.contract||!g.risk||!g.history?'WATCH '+g.side:g.side+' PAPER SETUP';
  return {state,gates,missing};
+}
+
+/** Simple trailing mean of true ranges. A gap invalidates the window. */
+export function completedATR(bars:readonly {start:string;high:number;low:number;close:number}[],period=14){
+ if(!Number.isSafeInteger(period)||period<1||bars.length<=period)return null;
+ let total=0;
+ for(let i=bars.length-period;i<bars.length;i++){
+   const b=bars[i],a=bars[i-1];
+   if(BigInt(b.start)-BigInt(a.start)!==300000000000n||!(b.high>=b.close&&b.close>=b.low&&b.low>0&&a.close>0))return null;
+   total+=Math.max(b.high,a.close)-Math.min(b.low,a.close);
+ }
+ return Number.isFinite(total)?total/period:null;
+}
+
+type SetupContext={call?:number|null;put?:number|null;zero?:number|null;net?:number;previousNet?:number;
+ score?:number;priorScore?:number;flow?:number;volumeChange?:number;consumed?:'ask'|'bid';
+ sweep?:'bid'|'ask'|null};
+export function setupChecks(bars:readonly ClosedRangeBar[],x:SetupContext){
+ const state=rangeSequence(bars).at(-1),b=bars.at(-1),a=bars.at(-2);
+ const ok=!!(b&&state&&state.state!=='Gap'&&state.state!=='Late');
+ const pair=ok&&!!a&&BigInt(a.at)===BigInt(a.start)+300000000000n;
+ const up=!!(b&&b.close>b.upper),down=!!(b&&b.close<b.lower),dir=up?1:down?-1:0;
+ const mid=b?(b.upper+b.lower)/2:0;
+ const row=(name:string,available:boolean,signal:number,rule:string)=>({name,available:ok&&available,
+   side:ok&&available?(signal>0?'CE':signal<0?'PE':null):null,rule});
+ const sweep=x.sweep;
+ return [
+   row('A · Breakout',true,up&&(!a||a.close<=b!.upper)?1:0,'First close above range'),
+   row('B · Breakdown',true,down&&(!a||a.close>=b!.lower)?-1:0,'First close below range'),
+   row('C · Retest',pair,state?.state==='Retest'?dir:0,'Boundary touched and held'),
+   row('D · Failed breakout',pair,state?.state==='Failed breakout'&&!down?-1:0,'Return inside from above'),
+   row('E · Failed breakdown',pair,state?.state==='Failed breakdown'&&!up?1:0,'Return inside from below'),
+   row('F · Call rejection',x.call!=null,b&&b.high>=x.call!&&b.close<x.call!?-1:0,'Prior call wall rejected'),
+   row('G · Put rejection',x.put!=null,b&&b.low<=x.put!&&b.close>x.put!?1:0,'Prior put wall rejected'),
+   row('H · Zero crossing',pair&&x.zero!=null,a&&b&&(a.close-x.zero!)*(b.close-x.zero!)<0?Math.sign(b.close-a.close):0,'Close across prior modeled zero'),
+   row('I · Sweep reversal',sweep!==undefined&&x.flow!=null,
+     sweep==='bid'&&x.flow!>0?1:sweep==='ask'&&x.flow!<0?-1:0,'Futures prints through touch, return and opposite net flow'),
+   row('J · Expansion watch',pair&&x.flow!=null&&x.volumeChange!=null&&x.net!=null&&x.previousNet!=null&&!!x.consumed,
+     x.net!<0&&x.net!<x.previousNet!&&x.volumeChange!>0&&dir*x.flow!>0&&x.consumed===(up?'ask':'bid')&&
+     (state?.state==='Two closes above'||state?.state==='Two closes below')?dir:0,'Two closes, depletion, flow, increasing volume and more negative modeled gamma'),
+   row('K · Momentum',pair&&x.score!=null&&x.priorScore!=null,
+     up&&x.score!>60&&x.score!>x.priorScore!?1:down&&x.score!<40&&x.score!<x.priorScore!?-1:0,'Experimental 60 / 40 score and change'),
+   row('L · Range return',pair,!dir&&a&&b&&a.close<=b.upper&&a.close>=b.lower&&Math.abs(b.close-mid)<Math.abs(a.close-mid)?
+     Math.sign(mid-a.close):0,'Two inside closes approaching midpoint')
+ ];
+}
+
+/** Report age permits inspection. A paper decision additionally needs the active book. */
+export function linkedBookReady(cursor:{stamp:string;epoch?:string;uniqueReceipt?:boolean;book?:DepthBook},
+ active:DepthBook & {received:string;tick:number;epoch:string}){
+ if(!cursor.book||active.received!==cursor.stamp||cursor.epoch!==active.epoch||cursor.uniqueReceipt!==true)return false;
+ for(const side of ['bids','asks'] as const){
+   const native=cursor.book[side];
+   if(!active[side].length||active[side].some(([p,q],i)=>!native[i]||!Number.isFinite(native[i][0])||
+     Math.abs(native[i][0]-p)>active.tick*1e-6||native[i][1]!==q))throw Error('Synchronized levels disagree with chart');
+ }
+ return true;
 }

@@ -1,5 +1,9 @@
 # OPTIONS — finished work and remaining tasks
 
+## P0F offline relay checkpoint
+
+PARTIAL overall. Linked offline decision verification passed in the original India application. Typed replay, 150 synthetic options across three expiries and separate CE and PE chart runs exercised all eight paper checks. 77 affected GEX tests passed. A newer premium book now blocks stale guidance. The execution check rejects inconsistent paired quotes under the declared European spot model. Data provenance, provider-side classification, real costs, MCX live valuation and historical performance remain unverified. See GEX-OFFLINE.md.
+
 **Local offline checkpoint · Phase 3.1–3.4** · [Architecture](docs/architecture.md#india-offline-architecture) · [Remaining acceptance gates](#deferred-phase-3-work)
 
 [File index](FILEINDEX.md) · [Six-part integration plan](docs/fable/PLAN.md) · [Install instructions](INDIA.md) · [Earlier published snapshot](https://github.com/onlyvictus-bit/OPTIONS/tree/e7c975105e2a2cdd42289428c22dc8eca6866da1) · [Earlier release ZIP](https://github.com/onlyvictus-bit/OPTIONS/archive/e7c975105e2a2cdd42289428c22dc8eca6866da1.zip)
@@ -213,3 +217,9 @@ Open gates include continuous matching GOLD derivative books and aggressor print
 ## P0F continuation · PARTIAL
 
 Completed tested additions for premium pressure, retests, paper costs, IV horizons, eight visible checks, purged comparison mechanics and reconstructed book balances. Open gates include real GOLD futures plus options tape continuity, full ORB variant coverage, calibrated decision inputs, real quote-based walk-forward results and complete long-duration analytical replay. The offline evidence is separate from the original P0F checkpoint. See GEX-P0F-Continuation.md.
+
+## P0F final offline build — classifier and charge attribution
+
+PASS in the original linked chart with synthetic data. PARTIAL for provider integration. The classifier name, source status, broker reference, contract, quantity, individual charge lines and total are visible under Eight paper checks when matched. Slippage is a separate estimate. No approved real classified tape or broker charge note was supplied. No live activation.
+
+The offline India Vite build and typecheck passed. 82 GEX tests passed. Linked CE and PE simulations each exercised all eight checks, including rejection cases. Independent repricing and microprice checks passed. The synthetic MCX board used three expiries on one future, 25 strikes each. The relay host renewed the selected catalog revision and retired a stale socket in simulation. This does not verify provider entitlement, production renewal, fills or real results.

@@ -1,8 +1,11 @@
+import {verifiedCopy,mcxBoard} from '../../backend/gex-dhan.ts';
+import {readChain} from '../../backend/gex.ts';
+import {decisionEvidence,type DecisionEvidence} from '../../backend/gex-paper.ts';
 import {synchronizedDepth} from '../../backend/gex-session.ts';
 import {contractDirectory,mcxTopOfBook,mcxArchive} from '../../backend/gex-mcx.ts';
 import './gex-edge.css';
 import {verifyExposure,atCursor,readReports,type GexCursor,type Report} from './gex-panel.ts';
-import {flowWindow,rangeSequence,paperGates,orbWindow,orbOutcomes,pairedRefill,touchFlow,depthStats,observations,asOfIndex} from './gex-cockpit-model.ts';
+import {linkedBookReady,completedATR,setupChecks,flowWindow,rangeSequence,paperGates,orbWindow,orbOutcomes,pairedRefill,touchFlow,depthStats,observations,asOfIndex} from './gex-cockpit-model.ts';
 import {mountPaperDesk,type PaperDesk} from './gex-paper-desk.ts';
 import {edgeModel,mountEdge,type EdgeMount,type Snapshot,type View,type Mode} from './gex-edge.ts';
 import {gammaGexScore,study,participation} from '../../backend/gex-study.ts';
@@ -78,14 +81,62 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
  function block(reason:string){
    clear();delete root.dataset.time;header.querySelector('strong')!.textContent='OPTIONS / LMF · OFFLINE';playing=false;root.dataset.state='blocked';status.append(el('div','BLOCKED · '+reason,'warn'));
  }
- file.onchange=async()=>{
-   const id=++epoch,f=file.files?.[0];header.querySelector('strong')!.textContent='OPTIONS / LMF · OFFLINE';delete root.dataset.time;windowStudy=undefined;directory=undefined;topBook=undefined;archive=undefined;link.hidden=false;rows=[];playing=false;bookmarks.clear();cache.clear();paper?.destroy();paper=undefined;
+ const evidenceFile=el('input');evidenceFile.type='file';evidenceFile.accept='.json';
+ evidenceFile.ariaLabel='Local paper evidence';
+ let evidence:DecisionEvidence|undefined,evidenceError='',loadId=0;
+ evidenceFile.onchange=async()=>{
+   const id=++loadId,selected=evidenceFile.files?.[0];
+   pinned=false;evidence=undefined;evidenceError='';render();
+   if(!selected)return;
+   try{
+     if(selected.size>8*1024*1024)throw Error('Paper evidence exceeds 8 MiB');
+     const raw=await selected.text();if(id!==loadId)return;
+     const data=JSON.parse(raw);
+     if(!data?.inputHash||!data?.capture||!data?.asOf)throw Error('Missing report binding');
+     evidence=data;
+   }catch(err){if(id!==loadId)return;evidenceError=String(err);}
+   render();
+ };
+ let relayMCX=false,pinned=false;
+ const pin=/^#gex-copy=([a-f0-9]{64})$/.exec(location.hash)?.[1];
+ if(pin&&location.hostname==='127.0.0.1'&&location.protocol==='http:'){
+   header.insertBefore(btn('Relay copy',()=>void load(undefined,pin)),link);
+ }
+ file.onchange=()=>load(file.files?.[0]);
+ async function load(f?:File,copyPin?:string){
+   relayMCX=false;pinned=false;
+   loadId++;evidence=undefined;evidenceError='';evidenceFile.value='';
+   const id=++epoch;header.querySelector('strong')!.textContent='OPTIONS / LMF · OFFLINE';delete root.dataset.time;windowStudy=undefined;directory=undefined;topBook=undefined;archive=undefined;link.hidden=false;rows=[];playing=false;bookmarks.clear();cache.clear();paper?.destroy();paper=undefined;
    plus=false;mode='Net';focus=null;expiry='All expiries';custom=[];page='combined';stamp='';tools.replaceChildren();clear();
    try{
+     if(copyPin){
+       linked=true;
+       const response=await fetch('/api/v3/gex/publication',{mode:'same-origin',credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
+       const size=Number(response.headers.get('content-length'));
+       if(!response.ok||!Number.isSafeInteger(size)||size<1||size>128*1024*1024||response.headers.has('content-encoding'))throw Error('Invalid publication transport');
+       const payload=await verifiedCopy(await response.text(),copyPin);
+       if(id!==epoch)return;
+       if(payload.schema!=='gex-publication-v1'||typeof payload.report!=='string')throw Error('Unknown relay publication');
+       if(payload.evidence){
+         if(JSON.stringify(payload.evidence).length>8*1024*1024)throw Error('Oversized evidence');
+         evidence=payload.evidence as DecisionEvidence;
+       }
+       pinned=true;
+       f=new File([payload.report],payload.kind==='mcx'?'relay.json':'relay.ndjson');
+     }
      if(!f||f.size>128*1024*1024)throw Error('Select a local report up to 128 MiB');
      const text=await f.text();if(id!==epoch)return;
      if(f.name.toLowerCase().endsWith('.json')){
        const schema=JSON.parse(text)?.schema;
+       if(schema==='mcx-relay-v1'){
+         const {data}=JSON.parse(text);
+         for(const item of data){
+           item.u.contracts=readChain(JSON.stringify(item.u)).contracts;
+           item.at=BigInt(item.at);
+         }
+         archive=mcxBoard(data);relayMCX=true;
+         linked=false;link.hidden=true;month=0;board=false;render();return;
+       }
        if(schema==='orb-window-v1'){
          windowStudy=orbWindow(text);linked=false;link.hidden=true;render();return;
        }
@@ -115,10 +166,10 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
  function commodity(a:ReturnType<typeof mcxArchive>){
    const r=a.series[month],l=r.levels;
    root.dataset.state=l?'research':'blocked';
-   header.querySelector('strong')!.textContent='MCX / '+a.symbol+' · HISTORICAL FUTURES OPTIONS';
+   header.querySelector('strong')!.textContent='MCX / '+a.symbol+(relayMCX?' · RELAY COPY':' · HISTORICAL FUTURES OPTIONS');
    tools.append(el('b',clock(String(BigInt(a.at)*1000000n))+' IST'),select('MCX option expiry',a.series.map(v=>v.expiry),r.expiry,v=>{month=a.series.findIndex(x=>x.expiry===v);render();}),
      btn('Exposure map',()=>{board=false;render();},!board),btn('Expiry board',()=>{board=true;render();},board));
-   status.append(el('div','Independent snapshot · Last trades ≤ '+a.age+'s · OI in contracts assumed · CE+ PE− assumed · Black-76 · rate '+fmt(a.rate*100)+'% · expiry '+r.clock+' IST assumed · No depth or guidance','warn'));
+   status.append(el('div',relayMCX?'Black-76 · quoted IV · OI contracts · CE+ PE− assumed · rate '+fmt(a.rate*100)+'% · '+r.clock+' IST · independent futures scale · no guidance':'Independent snapshot · Last trades ≤ '+a.age+'s · OI in contracts assumed · CE+ PE− assumed · Black-76 · rate '+fmt(a.rate*100)+'% · expiry '+r.clock+' IST assumed · No depth or guidance','warn'));
    const cards=el('div','','cards');
    cards.append(card('Underlying future · '+r.future,'₹'+fmt(r.price),a.unit+' · ×'+a.factor+' per contract'),
      card('OI coverage',r.oi?fmt(r.coverage*100)+'%':'—',fmt(r.used)+' / '+fmt(r.oi)+' reported'),
@@ -141,8 +192,8 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
        .then(m=>{if(id===serial)mount=m;else m?.destroy();}).catch(e=>{if(id===serial)block(String(e));});
    }else content.append(el('h3','BLOCKED · Requires ≥80% reported OI coverage and priced calls and puts.'));
    const details=el('details'),table=el('table');
-   details.append(el('summary','Inspect '+r.audit.length+' option records · Declared source SHA-256 '+a.source));
-   for(const row of [['Strike','Side','OI','LTP','Last trade IST','IV %','GEX ₹','Eligibility'],...r.audit.map(v=>[fmt(v.strike),v.right,fmt(v.contracts),fmt(v.price),v.last,fmt(v.iv===null?null:v.iv*100),fmt(v.gex),v.reason])]){
+   details.append(el('summary','Inspect '+r.audit.length+' option records · '+(relayMCX?'Master revision ':'Declared source SHA-256 ')+a.source));
+   for(const row of [['Strike','Side','OI',relayMCX?'Mid':'LTP',relayMCX?'Quote IST':'Last trade IST','IV %','GEX ₹','Eligibility'],...r.audit.map(v=>[fmt(v.strike),v.right,fmt(v.contracts),fmt(v.price),v.last,fmt(v.iv===null?null:v.iv*100),fmt(v.gex),v.reason])]){
      const tr=el('tr');for(const value of row)tr.append(el('td',value));table.append(tr);
    }
    details.append(table);content.append(details);
@@ -240,6 +291,7 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
      if(!m.options?.length)throw Error('Regenerate this legacy report for the integrated view');
      const group=m.depthGroup;
      const joined=group?synchronizedDepth(group.lines,group.clock,m.options):null;
+     let linkedBook=false;
      if(group&&joined){
        const k=group.clock;
        if(k.asOf!==r.asOf||k.master!==l.master||k.calendar!==l.calendar||k.futureKey!==m.futureKey||
@@ -248,13 +300,7 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
        if(c?.book){
          const active=joined.books.find(b=>b.key===l.segment+':'+c.contract.native_id);
          if(!active)throw Error('Chart contract absent from synchronized depth');
-         if(active.received===stamp){
-           for(const side of ['bids','asks'] as const){
-             const native=c.book[side];
-             if(active[side].some(([p,q],i)=>!native[i]||Math.abs(native[i][0]-p)>active.tick*1e-6||native[i][1]!==q))
-               throw Error('Synchronized levels disagree with chart');
-           }
-         }
+         linkedBook=linkedBookReady(c,active);
        }
      }
      const dates=l.expiries.map(e=>e.expiry);
@@ -306,9 +352,9 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
      }
      const now=history.at(-1)!,v=now.levels,primary=plus?repriceSelection(l,now.metrics.options,chosen,null):v;
      const signed=mode==='Net',net=mode==='Call'?v.strikes.reduce((s,a)=>s+a.CE,0):mode==='Put'?v.strikes.reduce((s,a)=>s+a.PE,0):signed?v.net:v.gross;
-     // No futures aggressor tape or walk-forward qualification is supplied by this report schema.
+     // Use separately bound evidence only. A chain cannot prove classified futures flow.
      const completed:Snapshot[]=[];
-     for(let i=history.length-1;i>=0&&completed.length<2;i--){
+     for(let i=history.length-1;i>=0&&completed.length<15;i--){
        const snapshot=history[i],bar=snapshot.metrics.completedBar;
        if(!bar)continue;
        if(BigInt(bar.available)>BigInt(snapshot.levels.asOf)||BigInt(bar.start)+300000000000n>BigInt(bar.available)||
@@ -331,15 +377,25 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
         ((priorClose.close>hi&&recent.close<=hi)||(priorClose.close<lo&&recent.close>=lo)));
      const barrier=direction==='CE'?primary.callWall:primary.putWall;
      const distance=barrier!=null&&close!=null&&direction?(barrier-close)*(direction==='CE'?1:-1):null;
-     const gates=paperGates({healthy:!!(linked&&joined&&m.capture&&m.sequenceCoverage==='complete'),side:direction,trap,
-       room:distance!=null&&close!=null&&lo!=null&&hi!=null&&distance>=2*Math.abs(close-(hi+lo)/2),flow:false,
-       environment:!!(signed&&!plus&&m.atmIv&&primary.gross>0),contract:false,risk:false,history:false});
+     const atr=completedATR(completed.map(a=>a.metrics.completedBar!));
+     const stop=lo!=null&&hi!=null?(lo+hi)/2:null;
+     const active=direction==='CE'?v.spot>hi!:direction==='PE'?v.spot<lo!:false;
+     const room=active&&distance!=null&&close!=null&&stop!=null&&barrier!=null&&
+       distance>=2*Math.abs(close-stop)&&(barrier-v.spot)*(direction==='CE'?1:-1)>=2*Math.abs(v.spot-stop);
+     const healthy=!!(linked&&linkedBook&&joined&&m.capture&&m.sequenceCoverage==='complete'&&BigInt(stamp||r.asOf)<=BigInt(m.validUntil));
+     const proof=decisionEvidence({inputHash:r.inputHash,capture:m.capture,asOf:r.asOf,sessionOpen:m.sessionOpen,
+       sessionClose:m.sessionClose,futureKey:m.futureKey,underlying:r.underlying,side:direction,spot:v.spot,stop,target:barrier,
+       maxAge:m.maxQuoteAgeNs,books:joined?.books??[],options:now.metrics.options,rate:m.modelInputs.rate,dividend:m.modelInputs.dividend,
+       volume:m.volumeMode,modelVersion:l.model},healthy&&!projected&&signed?evidence:undefined);
+     const gates=paperGates({healthy,side:direction,trap,room,flow:proof.flow,
+       environment:!!(signed&&!plus&&!projected&&m.atmIv&&primary.gross>0),contract:proof.contract,risk:proof.risk,history:proof.history,
+       invalidated:!!direction&&!active,caution:!!proof.tape&&(proof.tape.divergence||proof.tape.exhaustionWatch)});
      const state=m.orbHigh==null?'Opening range pending':v.spot>m.orbHigh?'Above opening range':v.spot<m.orbLow!?'Below opening range':'Inside opening range';
      root.dataset.state='research';root.dataset.time=r.asOf;
      header.querySelector('strong')!.textContent='OPTIONS  /  LMF    ·    '+r.underlying+'    '+fmt(v.spot)+'   /   OFFLINE';
      const cards=el('div','','cards');
-     cards.append(card(gates.state+'   /   '+(plus?'Volume proxy':'OI only'),state,'Snapshot observation · no trade confirmation'),
-       card('Futures · '+m.futureKey,fmt(m.future),'Basis '+fmt(m.basis)+' · no verified flow'),
+     cards.append(card(gates.state+'   /   '+(plus?'Volume proxy':'OI only'),state,evidence?'Local inputs · unverified · paper only':'Local paper research · no fill confirmation'),
+       card('Futures · '+m.futureKey,fmt(m.future),'Basis '+fmt(m.basis)+(proof.tape?' · classified Δ '+fmt(proof.tape.delta):' · no verified flow')),
        card(mode+' γ  /  1% move',cr(net),signed?v.regime+' · sign assumed':'No direction',net>=0?'#25e9bc':'#ff7676'),
        card('Nearest zero γ',signed?fmt(v.nearestZeroGamma):'Withheld',signed?v.flips.length+' crossings in ±'+fmt(v.band*100)+'%':'Signed net only','#ffbf69'),
        card('Chain health',v.contractCount+' legs','OI '+fmt(m.oiAgeSeconds)+'s · quotes '+fmt(m.quoteAgeSeconds)+'s','#54dff6'));
@@ -427,14 +483,25 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
          content.append(strip);
        }
      }else left.append(el('small','Switch to linked replay to inspect the actual selected CE or PE book.'));
-     const details=el('details');details.append(el('summary','Eight paper checks · '+gates.state));
+     const details=el('details');details.open=!!evidence||!!evidenceError;details.append(el('summary','Eight paper checks · '+gates.state));
      for(const [label,ok] of gates.gates)details.append(pair(label,ok?'Pass':'Unmet'));
+     details.append(el('small',pinned?'Relay copy · SHA-256 matched · origin unverified':'Optional local paper evidence · input file provenance unverified'),evidenceFile);
+     if(evidenceError)details.append(el('small',evidenceError));
+     if(!proof.tape)details.append(el('small','Trade classifier unavailable'));
+     if(!proof.selected)details.append(el('small','Broker charges unavailable for this selection'));
+     for(const note of proof.notes)details.append(el('div',note));
+     if(proof.selected){
+       const p=proof.selected;
+       details.append(pair('Paper candidate',p.key),pair('Ask / stop / target ₹',[p.entryPremium,p.stop.premium,p.target.premium].map(x=>fmt(x)).join(' / ')),
+         pair('Net R:R',fmt(p.netRiskReward)),pair('Premium + costs at risk ₹',fmt(proof.maximumLoss)),el('small','Displayed depth can change. Stops and fills are not assured.'));
+     }
+     details.append(pair('Room at close / midpoint',fmt(distance)+' / '+fmt(stop)),pair('ATR 14 · completed 5m',fmt(atr)));
      details.append(el('small','Unmet includes unavailable evidence. Watch the next close against the ORB edge. A return inside invalidates continuation. No calibrated probability.'));
      right.prepend(el('h3','Decision guide   /   '+gates.state),details,pair('Opening range',fmt(m.orbLow)+' – '+fmt(m.orbHigh)),
        pair('CE wall',fmt(v.callWall)),pair('PE wall',fmt(v.putWall)),pair('Gross γ',cr(v.gross)),
        pair('ATM IV',fmt(m.atmIv==null?null:m.atmIv*100)+'%'),pair('IV drift · pp',fmt(m.driftVolPoints)),
        pair('ORB / IV move',fmt(m.orbPctExpectedMove)+'%'),pair('Frozen EM',fmt(m.expectedLower)+' – '+fmt(m.expectedUpper)),
-       el('div',!linked||!joined?'No synchronized linked depth at this cursor. Research only.':trap?'Close returned through the opening boundary. Recheck the next completed candle.':plus||!signed?'Exploratory view. Paper setup withheld.':'No verified futures flow or execution evidence. Require a completed candle and fresh quotes.','warn'),
+       el('div',!healthy?'No exact synchronized premium book at this cursor. Research only.':trap?'Close returned through the opening boundary. Recheck the next completed candle.':plus||!signed?'Exploratory view. Paper setup withheld.':gates.missing.length?'Check '+gates.missing.join(' · '):'Local evidence only. Uncalibrated paper scenario.','warn'),
        btn('Stress a paper scenario',()=>{page='paper';render();}),el('hr'),el('h3','Market compass'),
        pair('Net / gross · OI',signed?fmt(100*primary.net/primary.gross)+'%':'—'),pair('Futures OFI','Unavailable'),el('small','No inferred aggressor direction from resting quotes.'));
      if(plus)main.append(el('div','Sensitivity only · traded units need not create positions. OI net '+cr(primary.net)+' → '+cr(v.net)+' · gross '+cr(primary.gross)+' → '+cr(v.gross),'warn'));
@@ -442,7 +509,7 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
        if(plus||!signed){main.append(el('div','BLOCKED · select signed open interest for paper research.','warn'));return;}
        const snapshot={identity:r.policyHash+'|'+chosen.join(),asOf:r.asOf,underlying:r.underlying,spot:v.spot,rate:m.modelInputs.rate,
          dividend:m.modelInputs.dividend,maxQuoteAgeNs:m.maxQuoteAgeNs,options:now.metrics.options,modelVersion:l.model,inputHash:r.inputHash,
-         marks:{orbHigh:m.orbHigh??undefined,orbLow:m.orbLow??undefined,callWall:v.callWall??undefined,putWall:v.putWall??undefined}};
+         marks:{atr:atr??undefined,orbHigh:m.orbHigh??undefined,orbLow:m.orbLow??undefined,callWall:v.callWall??undefined,putWall:v.putWall??undefined}};
        if(page==='paper'){main.append(paperHost);if(paper)paper.update(snapshot);else paper=mountPaperDesk(paperHost,snapshot);}
        else{
          main.append(el('h3','Journal · local modeled scenarios'),el('small','Session memory only. No broker orders or observed fills.'));
@@ -518,6 +585,32 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
          main.append(el('hr'),el('h3','ORB outcomes · underlying only'),el('small','First close outside, re-arm inside. One open observation. Later candles only. Midpoint stop and 2R target. Touches are not fills. No premium P&L.'));
          table(main,['Entry IST','Side','Close','Stop','Target','Outcome','Known IST'],trials.map(t=>[clock(t.at).slice(-8),t.side,fmt(t.entry),fmt(t.stop),fmt(t.target),t.state,t.end?clock(t.end).slice(-8):'—']));
          main.append(el('h3','Structure and traps · completed bars'),el('small','A retest touches the broken boundary and closes outside. A failure closes back through it. BOS and CHoCH use a close beyond the preceding bar after a two-bar trend.'));
+         const lastBar=bars.at(-1)!;
+         const prior=[...history].reverse().find(x=>BigInt(x.levels.asOf)<=BigInt(lastBar.start)&&BigInt(x.metrics.validUntil)>=BigInt(lastBar.start));
+         const prefix=history.filter(x=>BigInt(x.levels.asOf)<=BigInt(lastBar.at)).slice(-3);
+         const scores=scoreInputs(prefix);
+         // A futures print must never be compared to a spot or premium price.
+         const pg=prior?.metrics.depthGroup,tape=proof.tape;
+         const startBook=pg&&prior&&prior.metrics.sequence?.domain===m.sequence?.domain?
+           synchronizedDepth(pg.lines,pg.clock,prior.metrics.options).books.find(b=>b.key===m.futureKey):undefined;
+         const endBook=joined?.books.find(b=>b.key===m.futureKey);
+         const match=startBook&&endBook&&tape?.count&&prior&&startBook.epoch===endBook.epoch&&
+           startBook.dataset===endBook.dataset&&startBook.received===lastBar.start&&endBook.received===lastBar.at&&
+           evidence?.tape?.start===lastBar.start&&lastBar.at===r.asOf;
+         let pressure:Parameters<typeof setupChecks>[1]={};
+         if(match){
+           const [bid,bq]=startBook.bids[0],[ask,aq]=startBook.asks[0],tick=tape.tick;
+           const below=[...tape.levels].some(([k,t])=>k<Math.round(bid/tick)&&t.sell>0);
+           const above=[...tape.levels].some(([k,t])=>k>Math.round(ask/tick)&&t.buy>0);
+           const buy=tape.levels.get(Math.round(ask/tick))?.buy??0,sell=tape.levels.get(Math.round(bid/tick))?.sell??0;
+           pressure={flow:tape.delta,volumeChange:tape.volumeChange,net:v.net,previousNet:prior.levels.net,
+             sweep:below&&!above&&tape.final>bid?'bid':above&&!below&&tape.final<ask?'ask':null,
+             consumed:buy>=aq&&endBook.asks[0][0]>ask?'ask':sell>=bq&&endBook.bids[0][0]<bid?'bid':undefined};
+         }
+         const checks=setupChecks(bars,{...pressure,call:prior?.levels.callWall,put:prior?.levels.putWall,zero:prior?.levels.nearestZeroGamma,
+           score:scores.length>1?gammaGexScore(scores.slice(-2))?.total:undefined,priorScore:scores.length>2?gammaGexScore(scores.slice(0,2))?.total:undefined});
+         main.append(el('h3','Twelve research setups · last completed bar'),el('small','Directional observations only. Sweep and expansion need classified evidence at that bar.'));
+         table(main,['Setup','Observation','Condition'],checks.map(x=>[x.name,x.available?x.side??'No match':'Unavailable',x.rule]));
          table(main,['Known IST','Opening range','Structure','Close break'],rangeSequence(bars).reverse().map(b=>[clock(b.at).slice(-8),b.state,b.structure,b.shift]));
        }else main.append(el('div','No completed post-range candle supplied.','warn'));
        for(const {metrics:q,levels:z} of history){
@@ -625,8 +718,11 @@ function table(host:HTMLElement,keys:string[],data:string[][]){
  for(const row of data){const tr=body.insertRow();for(const val of row)tr.insertCell().textContent=val;}
  host.append(t);
 }
+function scoreInputs(history:Snapshot[]){
+ return history.map(({levels,metrics})=>({spot:levels.spot,options:metrics.options.map(o=>({key:o.key,strike:o.strike,right:o.right,iv:o.iv,delta:o.delta,gamma:o.gamma,theta:o.theta,vega:o.vega,units:o.units,lot:o.lot})),volume:metrics.volumeMode}));
+}
 function momentum(host:HTMLElement,history:Snapshot[]){
- const input=history.map(({levels,metrics})=>({spot:levels.spot,options:metrics.options.map(o=>({key:o.key,strike:o.strike,right:o.right,iv:o.iv,delta:o.delta,gamma:o.gamma,theta:o.theta,vega:o.vega,units:o.units,lot:o.lot})),volume:metrics.volumeMode}));
+ const input=scoreInputs(history);
  const score=gammaGexScore(input);
  host.append(el('h3','GammaGEX-compatible calculation · '+(score?fmt(score.total)+' / 100':'UNAVAILABLE')),
   el('div','Formula-compatible reconstruction from local chain inputs. It needs a complete snapshot and a declared volume unit policy. A preceding snapshot refines its trend and skew inputs. Volume is a directional proxy, not confirmed buy/sell flow. Score is research only.','warn'));

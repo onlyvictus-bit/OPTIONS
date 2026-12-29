@@ -1,5 +1,9 @@
 # OPTIONS integration plan
 
+## P0F relay and paper evidence
+
+Maintain one dated Session for each selected underlying, futures contract and calendar. Use separate packet and report counters. Validate projections against the received book before joining them. A recovery must clear all partial sides and stale prices. Use an independently dated capture for historical qualification. The offline linked-chart check uses the existing synthetic column transport and Dhan relay parser, with a separate local evidence input. Require an exact premium receipt, unique timestamp, matching epoch and matching displayed rows before admitting paper decisions. Check paired execution quotes against the modeled discounted spot and strike. The reference live host remains disabled. A real relay contract, authenticated provider capabilities, source attestations and a separate activation approval are open gates.
+
 [File index](../../FILEINDEX.md) · [Progress and acceptance checks](../../FINISHED-AND-REMAINING.md) · [Windows setup](../../INDIA.md)
 
 This is the repository edition of the local project plan. It carries forward the six design sections from the terminal merge specification. The initial five-project prototype covered one NSE cash instrument and five depth levels. For this release, use the [India launcher](../../India.ps1) and the retained-depth policy below.
@@ -169,3 +173,9 @@ Approved scope P0.1 through P0.7. Preserve native rendering and prior GEX math. 
 - P0.7 verifies cumulative all-level quantity imbalance and touch OFI at 1,000 independent random seeks over one million generated events. Extended browser runs are short software-rendered checks.
 
 See GEX-P0F-Continuation.md and GEX-P0F-Continuation.zip for exact boundaries, before and after recovery copies and browser evidence.
+
+## P0F final offline build — classifier and charge attribution
+
+PASS in the original linked chart with synthetic data. PARTIAL for provider integration. The classifier name, source status, broker reference, contract, quantity, individual charge lines and total are visible under Eight paper checks when matched. Slippage is a separate estimate. No approved real classified tape or broker charge note was supplied. No live activation.
+
+The offline India Vite build and typecheck passed. 82 GEX tests passed. Linked CE and PE simulations each exercised all eight checks, including rejection cases. Independent repricing and microprice checks passed. The synthetic MCX board used three expiries on one future, 25 strikes each. The relay host renewed the selected catalog revision and retired a stale socket in simulation. This does not verify provider entitlement, production renewal, fills or real results.
