@@ -24,6 +24,7 @@ export class LiquidityTracker {
      const qty=s.volume-prev.volume;
      const which=s.ltp===prev.book.asks[0]![0]?'asks':s.ltp===prev.book.bids[0]![0]?'bids':null;
      if(!which||b[which][0]![0]!==s.ltp||s.ltp!==this.level||which!==this.direction)reset();
+     if(!qty)reset();
      if(which&&qty>0&&b[which][0]![0]===s.ltp){
        const before=prev.book[which][0]![1],after=b[which][0]![1];
        if(qty>=before*.25&&after>=before*.8){
@@ -60,4 +61,34 @@ export function createLiquidityFeature(nav:HTMLElement):MarketFeature{
    button.textContent=visible?t('Est. absorption ')+r.level:t('Liquidity ')+(100*r.imbalance).toFixed(1)+'%';
    status.textContent=s.source+t(' / weighted bid ')+r.bid.toFixed(1)+t(' / ask ')+r.ask.toFixed(1)+' / '+(r.estimated?t('Possible absorption at ')+r.level+' ('+r.direction+')':t('No qualifying absorption'));
  }};
+}
+
+type StressSample = {
+  timestamp:number; last_trade_ms?:number; volume:number; oi?:number|undefined; ltp:number;
+  gapBefore?:boolean; book_only?:boolean; epoch?:number;
+};
+export interface StressMap {
+  cells:{time:number;price:number;drop:number;move:number}[];
+  peak:number; pairs:number;
+}
+/** Net open-interest contraction in reported units. OI is a stock, never a trade print.
+ * Mark only the receipt endpoint. Do not spread an OI revision across earlier candles. */
+export function oiStress(rows:readonly StressSample[],asOf:number):StressMap {
+  const map:StressMap={cells:[],peak:0,pairs:0};
+  const usable=(s:StressSample)=>Number.isSafeInteger(s.oi)&&s.oi!>0&&!s.book_only&&
+    Number.isSafeInteger(s.timestamp)&&Number.isSafeInteger(s.last_trade_ms)&&s.last_trade_ms!>0&&
+    s.last_trade_ms!<=s.timestamp+2000&&s.timestamp-s.last_trade_ms!<=15000&&s.last_trade_ms!<=asOf&&
+    Number.isSafeInteger(s.volume)&&s.volume>=0&&Number.isFinite(s.ltp)&&s.ltp>0;
+  for(let i=1;i<rows.length;i++){
+    const a=rows[i-1]!,b=rows[i]!;
+    if(b.timestamp>asOf||b.gapBefore||a.epoch!==b.epoch||b.timestamp<=a.timestamp||
+       b.timestamp-a.timestamp>5000||!usable(a)||!usable(b)||a.last_trade_ms!>b.last_trade_ms!||
+       b.volume<=a.volume||Math.floor((a.timestamp+19800000)/86400000)!==Math.floor((b.timestamp+19800000)/86400000))continue;
+    map.pairs++;
+    const drop=a.oi!-b.oi!,move=Math.sign(b.ltp-a.ltp);
+    if(drop<=0||!move)continue;
+    map.cells.push({time:b.timestamp,price:b.ltp,drop,move});
+    map.peak=Math.max(map.peak,drop);
+  }
+  return map;
 }

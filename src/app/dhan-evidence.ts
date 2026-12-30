@@ -93,6 +93,6 @@ export function recordedEvidence(input:Input, id:string, tick:number, now:()=>nu
       return trades.slice(start,end).reverse().map(r=>({
         time:r.sourceTimestamp,price:r.price,qty:r.amount,side:r.side,estimated
       }));
-    },get fp(){align();return fp;},get flow(){align();return flow;},
+    },get classified(){align();return strict?trades.slice(0,cursor):trades;},get fp(){align();return fp;},get flow(){align();return flow;},
     get prints(){align();return strict?prints.slice(0,cursor):prints;}};
 }

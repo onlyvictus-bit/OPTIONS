@@ -115,6 +115,8 @@ export interface AppState {
   bookGone: Readonly<Record<string, number>>;
   timeframe: string;
   layer: Layer;
+  /** Transient overlay on the Indian book. Never persist across markets. */
+  indiaStress?: boolean;
   layers: Record<string, LayerLevel[]>;
   candles: CandleRow[];
   /**
@@ -717,6 +719,15 @@ export class Store {
   get saving(): boolean { return this.#saving; }
   subscribe(listener: Listener): () => void { this.#listeners.add(listener); return () => this.#listeners.delete(listener); }
   set(patch: Partial<AppState>): void {
+    const market = patch.marketId ?? this.state.marketId;
+    if (market !== this.state.marketId) patch = { ...patch, indiaStress: false };
+    if (market?.startsWith('dhan:')) {
+      if ((patch.layer ?? this.state.layer) === 'liquidation') patch = { ...patch, layer: 'liquidity' };
+      const levels = patch.liqLevels ?? this.state.liqLevels;
+      const events = patch.liquidations ?? this.state.liquidations;
+      if (levels.on) patch = { ...patch, liqLevels: { ...levels, on: false } };
+      if (events.on) patch = { ...patch, liquidations: { ...events, on: false } };
+    }
     // The levels' setting is checked where it is written, not only where it is read back (Sol, review 2026-11-19): a patch with all three
     // kinds off, or a malformed one, becomes the free view, as a save of it would.
     if (patch.liqLevels) patch = { ...patch, liqLevels: readLiqLevels(patch.liqLevels) };

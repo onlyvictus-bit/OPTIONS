@@ -55,13 +55,13 @@ export function verifyExposure(row:Report){
  checked.add(row);
 }
 
-export function readReports(text:string){
+export function readReports(text:string,mode:'archive'|'publication'='archive'){
   const rows:Report[]=text.trim().split(/\r?\n/).map(s=>JSON.parse(s));
   let pin='',last=0n,domain='',previous=0n;
   const digest=(v:string)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
   for(const [i,r] of rows.entries()){
     if(r?.schema!=='india-session-v1'||typeof r.underlying!=='string'||!r.underlying||
-      r.ordinal!==i+1||!digest(r.inputHash)||!digest(r.policyHash)||r.policyHash!==rows[0].policyHash||
+      (mode==='publication'&&rows.length===1?(!Number.isSafeInteger(r.ordinal)||r.ordinal<1):r.ordinal!==i+1)||!digest(r.inputHash)||!digest(r.policyHash)||r.policyHash!==rows[0].policyHash||
       r.underlying!==rows[0].underlying||!time(r.asOf)||BigInt(r.asOf)<=last)throw Error('Invalid or mixed session, time or order');
     last=BigInt(r.asOf);
     if(r.status==='BLOCKED'&&r.levels===null&&typeof r.reason==='string')continue;

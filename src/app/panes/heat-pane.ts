@@ -1,3 +1,5 @@
+import {flippedTheme,themeChange} from '../store.ts';
+import {exposureBounds,exposureWidth,paintExposure,liquidityOpacity,probeExposure,hideExposureTip} from '../gex-native.ts';
 import {strong,drawStrong} from '../strong-sr.ts';
 import { bookGlow, type HeatRenderer, type HeatStyle } from '../heatmap/gl.ts';
 import { HeatCanvas, heatRenderer } from '../heatmap/canvas.ts';
@@ -465,7 +467,7 @@ const CARD_ROOM = 300;
 export function cardsTop(tools: number, legend: { right: number; bottom: number }, pw: number, ph: number): number {
   return legend.right > pw - CARD_ROOM ? Math.max(tools, Math.min(legend.bottom + 4, ph / 3)) : tools;
 }
-export function gutter(state: AppState): number { return AXIS_W + liqColumnW(state) + profileColumnW(state) + sideColumns(state).right.length * TRADED_W; }
+export function gutter(state: AppState): number { return exposureWidth(PANE_W,state.marketId) + AXIS_W + liqColumnW(state) + profileColumnW(state) + sideColumns(state).right.length * TRADED_W; }
 /** The width the columns left of the map take, between the flow column and the map: the map and the panes under it start after them. */
 export function leftGutter(state: AppState): number { return sideColumns(state).left.length * TRADED_W; }
 /**
@@ -481,7 +483,7 @@ export function gutterAt(paneW: number, state: AppState): number {
   const sides = state.show.traded && fit > 0 ? arrangeSides(state.traded.placements, fit) : NO_SIDES, rest = axis + book + (sides.right.length + sides.left.length) * traded;
   // The liquidation column by the frame's own rule (`liqColumnW`), at this width: a split only where the plot keeps the floor.
   const liqW = liqColumnWidth({ shown: liq, compact, strip: compactStripW(state), column: profile, split: splitAsked(state), plotUnsplit: paneW - rest - profile, floor: MAP_PLOT_FLOOR });
-  return rest + liqW;
+  return rest + liqW + exposureWidth(paneW,state.marketId);
 }
 /**
  * The side of the book the map's hover names at a cell: the one holding more there, or none for a cell that holds nothing (right of the
@@ -1292,6 +1294,35 @@ export class HeatPane {
     this.#drawEditCtx = this.#drawEdit.getContext('2d')!;
     new ResizeObserver(() => this.#resize()).observe(this.root);
     this.hub.onRaster = result => this.#onRaster(result);
+    window.addEventListener('mapper-exposure', () => {
+      const opacity=liquidityOpacity(this.store.state.marketId);
+      this.#glCanvas.style.opacity=opacity; this.#dustCanvas.style.opacity=opacity;
+      this.invalidate();
+    });
+    window.addEventListener('mapper-toggle-theme', () => {
+      const state=this.store.state;
+      this.store.set(themeChange(state,flippedTheme(state),true));
+    });
+    this.root.addEventListener('pointermove', event => {
+      const rect=this.overlay.getBoundingClientRect(), x=event.clientX-rect.left-this.#left;
+      const right=this.#w-AXIS_W;
+      const size=exposureWidth(this.#paneW,this.store.state.marketId);
+      if(size&&x>=right-size&&x<right)probeExposure(event.clientY-rect.top,this.plotH,this.view.p0,this.view.p1,event,(right-x)/size);
+      else hideExposureTip();
+    });
+    this.root.addEventListener('pointerleave',hideExposureTip);
+    window.addEventListener('mapper-fit-trading', () => this.fit());
+    const frameExposure=(all:boolean)=>{
+      const {marketId,mark}=this.store.state;
+      const bounds=exposureBounds(marketId,mark.price,all);
+      if (!bounds) return;
+      this.#stopFling();
+      this.view.set({t0:this.view.t0,t1:this.view.t1,...bounds});
+      this.#priceHeld = true; this.#handled = true; this.#rasteredKey = '';
+      this.onView(); this.invalidate();
+    };
+    window.addEventListener('mapper-fit-exposure',()=>frameExposure(false));
+    window.addEventListener('mapper-fit-all',()=>frameExposure(true));
     this.hub.onColumns = () => { this.#dataVersion++; this.invalidate(); };
     this.#bindInput();
     window.setInterval(() => { this.hub.invalidateColumns(); this.invalidate(); }, 30_000);
@@ -1323,6 +1354,7 @@ export class HeatPane {
   get plotH(): number { return Math.max(1, this.#h - TIME_H); }
   setPalette(name: string): void {
     this.#palette = paletteOf(name);
+    this.root.dataset.mapTheme=this.#palette.dark?'dark':'light';
     // A theme brings its frame and so its type: the column's button is fitted again at the next drawing.
     this.#liqKindFit = '';
     this.#radius = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--radius')) || 0;
@@ -2469,6 +2501,34 @@ export class HeatPane {
     // Background layer: paint the Liquidations raster before PnL position circles, grid, watermark, and candles so it never covers overlays.
     this.#liqLockAt = null; this.#liqWhoOn = false;
     if (state.layer === 'liquidation') this.#paintLiqHeat(ctx, state, pw, ph); else this.#clearLiqHeat();
+    const stress = state.indiaStress && state.layer === 'liquidity';
+    if (stress) {
+      const map = this.hub.source.oiStress?.(state.marketId, pageNow());
+      if (map) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, pw, ph); ctx.clip();
+        // Only the observed end of the interval is known. Never paint a projected wall.
+        const height = Math.max(5, Math.min(20, Math.abs(v.yOf(v.p0 + (state.markets.find(m => m.id === state.marketId)?.tickSize ?? 0), ph) - ph)));
+        let count = 0;
+        for (const cell of map.cells) {
+          const x = v.xOf(cell.time, pw), y = v.yOf(cell.price, ph);
+          if (x < 0 || x > pw || y < 0 || y > ph) continue;
+          count++;
+          ctx.fillStyle = cell.move > 0 ? '#00798a' : '#b64613';
+          ctx.globalAlpha = .32 + .58 * Math.sqrt(cell.drop / map.peak);
+          ctx.fillRect(x - 4, y - height / 2, 8, height);
+        }
+        const text = !map.pairs ? 'Need continuous OI, price and volume' :
+          !count ? 'No qualifying declines in view' : 'OI drop · peak ' + map.peak.toLocaleString('en-IN') + ' units · teal up / orange down';
+        ctx.globalAlpha = .95;
+        ctx.fillStyle = '#102331';
+        const note = 'OI stress proxy · ' + text + ' · forced exits unknown';
+        ctx.fillRect(4, ph - 46, Math.min(pw - 8, ctx.measureText(note).width + 16), 21);
+        ctx.fillStyle = '#f3f7fa'; ctx.textAlign = 'left';
+        ctx.fillText(note, 11, ph - 35, Math.max(1, pw - 22));
+        ctx.restore();
+      }
+    }
     this.#placeLiqLock(pw, ph);
     this.#placeLiqWho(ph);
     // The PnL positions (under the tiers, while on): over the heatmap, under everything else drawn on it, the candles crisp in front.
@@ -2560,6 +2620,7 @@ export class HeatPane {
     if (tradedShown(state)) this.#paintTraded(ctx, state, pw, ph);
     this.#paintHidden(ctx, pw, ph);
     const axisX = w - AXIS_W;
+    paintExposure(ctx,state.marketId,pw,ph,axisX,exposureWidth(PANE_W,state.marketId),at=>v.xOf(at,pw),price=>v.yOf(price,ph),p.dark);
     ctx.fillStyle = p.panel; ctx.fillRect(axisX, 0, AXIS_W, h);
     ctx.strokeStyle = p.line; ctx.beginPath(); ctx.moveTo(axisX + 0.5, 0); ctx.lineTo(axisX + 0.5, h); ctx.stroke();
     ctx.fillStyle = p.muted; ctx.textAlign = 'left';
@@ -7261,11 +7322,12 @@ export class HeatPane {
     const OFFSET = 20, span = v.t1 - v.t0, pixelMs = span / pw;
     // The squares are worked out again only when the marks, the scale or the plot change, or the map has moved by a whole pixel: a frame that
     // only moves the pointer, or follows the live edge by part of a pixel, draws the same squares moved by what the map moved (`dx`).
-    const view = `${this.#absorptionKey}|${Math.round(span)}|${v.p0}|${v.p1}|${pw}|${ph}|${Math.floor(v.t0 / pixelMs)}`, key = `${this.hub.absorption.version}|${view}`;
+    const view = `${this.#absorptionKey}|${Math.round(span)}|${v.p0}|${v.p1}|${pw}|${ph}|${Math.floor(v.t0 / pixelMs)}`, key = `${this.hub.absorption.version}|${view}|${replaying() && state.marketId?.startsWith('dhan:') ? pageNow() : ''}`;
     let layout = this.#absorptionLayout;
     if (layout?.key !== key) {
       // The largest first, as the squares take them (no sort of tens of thousands of marks for each new group).
-      const marks = this.hub.absorption.marksByUsd(ids, thresholds, v.t0, v.t1, v.p0, v.p1);
+      const end = replaying() && state.marketId?.startsWith('dhan:') ? Math.min(v.t1,pageNow()) : v.t1;
+      const marks = this.hub.absorption.marksByUsd(ids, thresholds, v.t0, end, v.p0, v.p1);
       // A new version of the book that left every mark in view as it was keeps the squares: 23 of 33 versions in a busy half minute
       // (2026-11-14, Karl's 2560 px map), each of which clustered ~24,000 marks again in 6-10 ms. A mark judged again is a new object
       // (`AbsorptionBook.#markOf`), so the same objects in the same order are the same marks.
@@ -7296,7 +7358,7 @@ export class HeatPane {
         const taken = this.#absorptionIcons.map(i => ({ x0: i.x - i.s / 2, y0: i.y - i.s / 2, x1: i.x + i.s / 2, y1: i.y + i.s / 2 }));
         ctx.lineWidth = 3; ctx.strokeStyle = p.dark ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.8)'; ctx.fillStyle = p.text;
         for (const icon of [...this.#absorptionIcons].reverse()) {
-          const label = amount(inCoins() ? marksCoins(icon.marks) : icon.usd), w = ctx.measureText(label).width;
+          const label = icon.marks[0]?.id.startsWith('dhan:') ? '~' + marksCoins(icon.marks).toLocaleString('en-IN') : amount(inCoins() ? marksCoins(icon.marks) : icon.usd), w = ctx.measureText(label).width;
           let x0 = icon.x + icon.s / 2 + 3; if (x0 + w > pw - 2) x0 = icon.x - icon.s / 2 - 3 - w;
           const box = { x0, y0: icon.y - 6, x1: x0 + w, y1: icon.y + 6 };
           if (taken.some(r => r.x0 < box.x1 && box.x0 < r.x1 && r.y0 < box.y1 && box.y0 < r.y1)) continue;

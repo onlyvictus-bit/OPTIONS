@@ -1,5 +1,5 @@
 import {readProjection} from './phase2/contract-v2.ts';
-import { calculateGex, priceOption, type Chain } from './gex.ts';
+import { calculateGex, historyMarkers, priceOption, type Chain } from './gex.ts';
 
 type Quote=Chain['quotes'][number]&{bid?:number;ask?:number;volume?:string;volumeObserved?:string};
 export type Frame={master:string;calendar:string;segment:string;id:string;asOf:string;underlying:string;spot:Chain['spot'];quotes:Quote[];
@@ -84,7 +84,7 @@ export function synchronizedDepth(lines:string[],c:SyncClock,options:readonly Sy
   return {books,skewNs:String(last-first),validUntil:String(first+age)};
 }
 
-type Sample={at:bigint;net:number;call:number|null;put:number|null;spot:number;volume:Map<string,bigint>;
+type Sample={at:bigint;until:bigint;net:number;call:number|null;put:number|null;spot:number;volume:Map<string,bigint>;
   oi:number[];iv:number[];profile:ReturnType<typeof calculateGex>['strikes']};
 
 export class Session {
@@ -217,19 +217,7 @@ export class Session {
     // A cumulative observation enters the proxy once. Only flow uses differences.
     const volumeMode=ok&&!this.volumeBroken&&u.volumePolicy?volumeIncrements:null;
     function atm(expiry:string,field:'iv'|'skew'|'premium'){
-      const pairs=chains.get(expiry);if(!pairs)return null;
-      const keys=[...pairs.keys()].sort((a,b)=>a-b);
-      const a=keys.filter(k=>k<=s).at(-1),b=keys.find(k=>k>=s);
-      if(a===undefined||b===undefined)return null;
-      function point(k:number){
-        const {CE,PE}=pairs!.get(k)!;
-        if(!CE||!PE)return null;
-        if(field==='iv')return (CE.iv+PE.iv)/2;
-        if(field==='skew')return PE.iv-CE.iv;
-        return CE.bid&&PE.bid?(CE.bid+CE.ask!+PE.bid+PE.ask!)/2:null;
-      }
-      const left=point(a),right=point(b);
-      return left===null||right===null?null:a===b?left:left+(right-left)*(s-a)/(b-a);
+      const pairs=chains.get(expiry);return pairs?atmValue(pairs,s,field):null;
     }
     const currentIv=u.driftExpiry?atm(u.driftExpiry,'iv'):null,premium=atm(u.day,'premium');
     if(t===start && currentIv!==null)this.openingIv=currentIv;
@@ -241,8 +229,7 @@ export class Session {
       this.range={high:Math.max(...bars.map(b=>b.high)),low:Math.min(...bars.map(b=>b.low))};
     }
     if(t===freeze && premium!==null)this.anchor={spot:s,premium};
-    const history=[15,30,60].map(minutes=>{
-      const a=this.history.find(p=>p.at===t-BigInt(minutes)*minute);
+    const history=historyMarkers(this.history,this.history.length-1,t,p=>p.at,p=>p.until).map(({minutes,sample:a})=>{
       return {minutes,net:a?.net??null,call:a?.call??null,put:a?.put??null,strikes:a?.profile??null};
     });
     let attribution=null;
@@ -318,9 +305,26 @@ export class Session {
     }
     if(f.sequence?.reset)this.depthState.clear();
     if(sync)for(const b of sync.books)this.depthState.set(b.key,b);
-    this.history=this.history.filter(p=>p.at>t-60n*minute);
-    this.history.push({at:t,spot:s,volume,oi,iv,profile:levels.strikes,net:levels.net,call:levels.callWall,put:levels.putWall});
+    this.history=this.history.filter(p=>p.at>t-61n*minute);
+    this.history.push({at:t,until:validUntil,spot:s,volume,oi,iv,profile:levels.strikes,net:levels.net,call:levels.callWall,put:levels.putWall});
     return {levels,metrics};
   }
 }
 
+
+// Same two-sided interpolation for session reports and the native chart.
+type AtmLeg={iv:number|null;bid?:number;ask?:number};
+export function atmValue(pairs:ReadonlyMap<number,Partial<Record<'CE'|'PE',AtmLeg>>>,s:number,field:'iv'|'skew'|'premium'){
+  const keys=[...pairs.keys()].sort((a,b)=>a-b);
+  const a=keys.filter(k=>k<=s).at(-1),b=keys.find(k=>k>=s);
+  if(a===undefined||b===undefined)return null;
+  function point(k:number){
+    const {CE,PE}=pairs!.get(k)!;
+    if(!CE||!PE||CE.iv===null||PE.iv===null)return null;
+    if(field==='iv')return (CE.iv+PE.iv)/2;
+    if(field==='skew')return PE.iv-CE.iv;
+    return CE.bid&&PE.bid?(CE.bid+CE.ask!+PE.bid+PE.ask!)/2:null;
+  }
+  const left=point(a),right=point(b);
+  return left===null||right===null?null:a===b?left:left+(right-left)*(s-a)/(b-a);
+}

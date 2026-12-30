@@ -24,7 +24,7 @@ export function referenceScore(x:ReferenceInputs){
 // inputs.  It is written from the formulae rather than importing that project.
 // `units` must be a whole number of underlying units so the source project's
 // contract-count convention can be recovered as units / lot.
-export type GammaGexOption={key:string;strike:number;right:'CE'|'PE';iv:number;delta:number;gamma:number;theta:number;vega:number;units:number;lot:number};
+export type GammaGexOption={skewIV?:number;key:string;strike:number;right:'CE'|'PE';iv:number;delta:number;gamma:number;theta:number;vega:number;units:number;lot:number};
 export type GammaGexFrame={spot:number;options:readonly GammaGexOption[];volume:Readonly<Record<string,string>>|null};
 export type GammaGexScore={model:'GammaGEX-compatible v1'; values:readonly number[]; contributions:readonly number[];total:number;strength:number;confidence:number;direction:'bullish'|'neutral'|'bearish';components:{gex:number;deltaFlow:number;squeeze:number;vannaCharm:number;ivSkew:number};diagnostics:{zeroGamma:number;distanceFromZero:number;netGamma:number;callFlow:number;putFlow:number;squeeze:string;prediction:'building'|'neutral'|'fading';skewChange:number}};
 type Prepared={o:GammaGexOption;contracts:number;volume:number};
@@ -53,7 +53,9 @@ function normalizedSkew(items:Prepared[],spot:number){
  const strike=calls.reduce((best,x)=>Math.abs(x.o.strike-spot)<Math.abs(best-spot)?x.o.strike:best,calls[0].o.strike);
  const ce=items.find(x=>x.o.right==='CE'&&x.o.strike===strike),pe=items.find(x=>x.o.right==='PE'&&x.o.strike===strike);
  if(!ce||!pe)return null;
- const average=(ce.o.iv+pe.o.iv)/2;return average>0?(pe.o.iv-ce.o.iv)/average:null;
+ const call=ce.o.skewIV??ce.o.iv,put=pe.o.skewIV??pe.o.iv;
+ if(![call,put].every(v=>Number.isFinite(v)&&v>0))return null;
+ const average=(call+put)/2;return (put-call)/average;
 }
 function gammaMetrics(items:Prepared[],spot:number,previous:Prepared[]|null){
  const strike=new Map<number,number>();let net=0,callFlow=0,putFlow=0,callOi=0,callOiAbove=0,putOi=0,callGamma=0,previousCallGamma=0;

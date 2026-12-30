@@ -1,4 +1,27 @@
 import {test} from 'node:test';
+import {studyRequest,depthReading,expiryScores} from '../src/app/gex-cockpit-model.ts';
+
+test('only three named studies can be opened by the chart parent',()=>{
+ const m={type:'lmf-study',name:'Depth sync'};
+ assert.equal(studyRequest(m,'http://127.0.0.1:63863',true),'Depth sync');
+ assert.equal(studyRequest(m,'http://127.0.0.1:18108',true),null);
+ assert.equal(studyRequest(m,'http://127.0.0.1:63863',false),null);
+ assert.equal(studyRequest({...m,name:'Decision guide'},'http://127.0.0.1:63863',true),null);
+});
+test('partial near depth remains a visible-only comparison',()=>{
+ const info=depthReading({bids:[[100,300]],asks:[[102,100]]});
+ assert.equal(info.micro,101.5);
+ assert.equal(info.imbalance,50);
+ assert.equal(info.nearComplete,false);
+});
+test('expiry rankings never mix sets or invent scores without volume',()=>{
+ const item={key:'x',expiry:'2027-02-02',strike:100,right:'CE' as const,units:100,lot:10,iv:.2,delta:.5,gamma:.01,vega:2,theta:-1};
+ const frames=[{spot:100,volume:null,options:[item,{...item,key:'y',expiry:'2027-01-05'}]}];
+ const result=expiryScores(frames);
+ assert.deepEqual(result.map(r=>r.expiry),['2027-01-05','2027-02-02']);
+ assert.ok(result.every(x=>x.score===null));
+});
+
 import assert from 'node:assert/strict';
 import {depthStats,observations,asOfIndex,edgeSessionStamp} from '../src/app/gex-cockpit-model.ts';
 
@@ -154,4 +177,85 @@ test('retests, failures, gaps and later closes do not rewrite earlier range deci
  assert.equal(paperGates({...g,trap:true}).state,'POTENTIAL TRAP');
  assert.equal(paperGates({...g,healthy:false,trap:true}).state,'BLOCKED');
  assert.equal(paperGates({...g,flow:true,contract:true,risk:true,history:true}).state,'CE PAPER SETUP');
+});
+import {sampledRange} from '../src/app/gex-cockpit-model.ts';
+test('sampled ORB uses declared opening and only completed consecutive bars',()=>{
+ const start=1798515000000,at=start+1200000;
+ const rows=Array.from({length:21},(_,i)=>[start+60000*i,100,i===20?999:i>=15?105:102,98,i>=15?104:100]);
+ assert.equal(sampledRange(rows,start,at)?.context?.state,'Breakout watch');
+ assert.equal(sampledRange(rows,start,at)?.last?.high,105);
+ assert.equal(sampledRange(rows,start,at-1)?.last,undefined);
+ assert.equal(sampledRange(rows.slice(1),start,at),null);
+ assert.equal(sampledRange([...rows.slice(0,16),...rows.slice(17)],start,at),null);
+ assert.equal(sampledRange(rows,start,at+120000),null);
+});
+
+import {mcxEvidence} from '../src/app/gex-cockpit-model.ts';
+test('MCX evidence binds tape, touch refill and per-lot charges to a specific snapshot',()=>{
+ const hash='a'.repeat(64),at=1798545920000,key='MCX_COMM:12',ts=(n:number)=>String(BigInt(at+n)*1000000n);
+ const context={hash,key,expiry:'2026-12-31',at,ids:['24']};
+ const books=[10,6,9].map((q,j)=>({time:at-2000+j*1000,bids:[[100,q]],asks:[[101,8]]}));
+ const print={key,source:'classified',sequence:'1',id:'p1',exchange:ts(-1500),received:ts(-1499),side:'sell',price:100,qty:4};
+ const audit={kind:'contract-note',classifier:'fixture',broker:'test',reference:'fixture',currency:'INR',lines:[{name:'fee',entry:100,exit:150}]};
+ const data={schema:'mcx-paper-v1',inputHash:hash,futureKey:key,expiry:context.expiry,asOf:ts(0),
+   tape:{source:'fixture',classification:'venue-side',bookUnit:'contracts',tradeUnit:'contracts',tick:1,start:ts(-2000),through:ts(0),books,trades:[print,{...print}]},
+   cost:{id:'24',unitSource:'fixture',contractSize:50,quotationSize:5,unit:'g',lots:1,entry:1,exit:1.5,audit}};
+ const read=(d:unknown)=>mcxEvidence(d,context);
+ const r=read(data);assert.equal(r.flow?.delta,-4);assert.equal(r.flow?.refill.bid,3);
+ assert.equal(r.cost?.multiplier,10);assert.equal(r.cost?.roundTrip,2.5);
+ for(const bad of [{inputHash:'b'.repeat(64)},{futureKey:'MCX_COMM:1'},{cost:{...data.cost,id:'25'}},
+   {cost:{...data.cost,entry:0}},{tape:{...data.tape,tradeUnit:'units'}},{tape:{...data.tape,classification:'inferred'}},
+   {tape:{...data.tape,trades:[print,{...print,qty:5}]}},{tape:{...data.tape,books:books.slice(1)}}])
+   assert.throws(()=>read({...data,...bad}));
+});
+
+import {historyMarkers} from '../backend/gex.ts';
+import {compareMarker,markerReadout,explainChange} from '../src/app/gex-markers.ts';
+import {priceOption,black76} from '../backend/gex.ts';
+
+test('strike history uses elapsed time through dense streams, expiry of evidence and reset barriers',()=>{
+ const second=1000000000n,now=3700n*second;
+ const samples=Array.from({length:3701},(_,i)=>({at:BigInt(i)*second,ok:true}));
+ const read=()=>historyMarkers(samples,samples.length-1,now,x=>x.ok?x.at:null,x=>x.at+5n*second);
+ assert.deepEqual(read().map(x=>x.sample?.at),[2800n,1900n,100n].map(t=>t*second));
+ samples[2800].at+=1n;
+ assert.equal(read()[0].sample?.at,2799n*second);
+ samples.splice(1890,11);
+ assert.equal(read()[1].sample,undefined);
+ samples[3000].ok=false;
+ assert.ok(read().every(x=>!x.sample));
+});
+test('marker delta, absolute strength, zero baseline and irregular rates',()=>{
+ const a={at:3600000,value:-450},b={at:2700000,value:-300},c={at:1800000,value:200};
+ assert.deepEqual(compareMarker(a,b),{delta:-150,pct:-50,magnitude:150,reversal:false,velocity:-10});
+ assert.equal(compareMarker(a,c)?.reversal,true);
+ assert.equal(compareMarker(a,{...b,value:0})?.pct,null);
+ assert.equal(compareMarker(a,a),null);
+ const result=markerReadout(25000,'Net GEX','test',a,[b,c,undefined]);
+ assert.match(result,/60m.*unavailable/);
+ assert.match(result,/Acceleration.*1\.56/);
+ assert.match(result,/reversal/);
+ assert.match(markerReadout(42,'Net','test',{at:3600000,value:60},[{at:2670000,value:44.5},{at:1800000,value:30}]),/Acceleration.*0 /);
+});
+test('strike attribution reconciles model repricing and rejects changed legs',()=>{
+ for(const future of [true,false]){
+   const quote=(price:number,time:number,iv:number,units:number)=>{
+     const value=(future?black76(price,100,iv,time,'CE',.03):priceOption(price,100,iv,time,'CE',.03,.01)).gamma*price**2*.01*units;
+     return {price,rate:.03,dividend:.01,future,value,legs:[{key:'x',right:'CE' as const,iv,time,units}]};
+   };
+   const a=quote(100,.02,.3,75),b=quote(103,.018,.29,120);
+   const parts=explainChange(100,a,b);
+   assert.ok(parts&&Math.abs(parts.spot+parts.time+parts.iv+parts.oi-(b.value-a.value))<1e-9);
+   assert.equal(explainChange(100,a,{...b,legs:[]}),null);
+   assert.equal(explainChange(100,a,{...b,rate:.04}),null);
+ }
+});
+
+test('GEX numerical noise is flat, genuine changes and reversals survive',()=>{
+ const a={at:900000,value:3691283.9},b={at:0,value:a.value-3.28e-6};
+ assert.equal(compareMarker(a,b)?.magnitude,0);
+ assert.equal(compareMarker(a,b)?.velocity,0);
+ assert.equal(compareMarker(a,{...b,value:a.value-1})?.magnitude,1);
+ assert.equal(compareMarker(a,{...b,value:-a.value})?.reversal,true);
+ assert.equal(compareMarker({...a,value:1e-15},{...b,value:-1e-15})?.reversal,false);
 });

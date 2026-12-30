@@ -128,6 +128,8 @@ export function parseSizes(value: unknown, windows: readonly number[], cuts = 0)
  * a window that reaches back before the recording from one in which nothing traded).
  */
 export interface ProfileInstrument {
+  /** Local adapters may preserve exact native buy/sell units alongside the notional rows. */
+  nativeAmounts?: [number,number][];
   id: string; step: number; rows: FootprintRow[]; minutes: number; first: number | null; earliest: number | null;
   /**
    * The market orders that began on each row ([buys, sells], beside `rows`), in the minutes that count orders by price, and how many of the

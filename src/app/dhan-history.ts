@@ -60,3 +60,20 @@ export function mergeHistory(
   }
   return result;
 }
+
+/** The chart host numbers accepted observations, independently of the provider's tick cursor.
+ * A reconnect can repeat a prefix or start after eviction. Never infer the missing prefix. */
+// Same observation and depth budget as orb20.depth_limit.
+export const depthLimit=(width:number)=>Math.max(2,Math.min(1200,Math.floor(120000/width)));
+export function recoverBooks<T>(raw:unknown, seen:number, current:number, sameBook:(v:unknown)=>v is T,width=5):T[] {
+  if(raw===undefined)return [];
+  if(!Array.isArray(raw)||raw.length>=depthLimit(width)||raw.length>=current)throw Error('Invalid ORB recovery length');
+  const books:T[]=[];
+  for(let i=0;i<raw.length;i++){
+    const entry:unknown=raw[i];
+    if(!entry||typeof entry!=='object'||!('seq' in entry)||entry.seq!==current-raw.length+i||
+       !('frame' in entry)||!sameBook(entry.frame))throw Error('Invalid ORB recovery');
+    if(entry.seq>seen)books.push(entry.frame);
+  }
+  return books;
+}

@@ -1030,13 +1030,18 @@ export class Toolbar {
       this.#timeframes.append(b);
     }
     this.#timeframes.append(this.#chartType);
+    const stress = el('button', { type:'button', textContent:'OI stress', hidden:true,
+      tip:'Liquidation pressure proxy only. Mark net open-interest drops at the sampled price when volume increases. No forced trades are identified.',
+      onclick:()=>this.store.set({layer:'liquidity',indiaStress:true}) });
+    stress.dataset.layer='stress';
     for (const [id, label] of LAYERS) {
       if (AVAILABLE_LAYERS.includes(id) && (id !== 'liquidation' || liqLevelsUrl())) {
-        const b = el('button', { type: 'button', textContent: label, onclick: () => this.store.set({ layer: id }) });
+        const b = el('button', { type: 'button', textContent: label, onclick: () => this.store.set({ layer: id, indiaStress:false }) });
         b.dataset.layer = id; this.#layer.append(b);
       }
     }
     this.#layer.hidden = this.#layer.children.length <= 1;
+    this.#layer.append(stress);
     for (const [key, label] of PANE_TOGGLES) {
       const button = el('button', { textContent: label, tip: HELP[key as HelpId].tip, onclick: () => {
         const on = !this.store.state.show[key];
@@ -2276,7 +2281,31 @@ export class Toolbar {
       setTip(this.#chartType, priceShown ? `${chartTypeTip(state.chartType)} ${t('Click for the other ways to draw the price, or Hidden to take it off the map.')}`
         : t('The price is hidden, so the heatmap and the trade bubbles show with nothing on top. Click to draw it again as candles, outline candles, OHLC bars or a line.'));
     }
-    for (const b of this.#layer.children) { const on = (b as HTMLElement).dataset.layer === state.layer; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    const india = state.marketId?.startsWith('dhan:') ?? false;
+    const chosenLayer = india && state.indiaStress ? 'stress' : state.layer;
+    for (const b of this.#layer.children) {
+      const button = b as HTMLButtonElement, layer = button.dataset.layer;
+      button.hidden = layer === 'stress' ? !india : layer === 'liquidation' && india;
+      const on = layer === chosenLayer;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    }
+    this.#layer.hidden = this.#layer.querySelectorAll('button:not([hidden])').length <= 1;
+    if (this.#layer.dataset.india !== String(india)) {
+      this.#layer.dataset.india = String(india);
+      setTip(this.#layer,india ? 'Order book or OI stress. Forced liquidation data unavailable.' : t('Layer drawn on the map'));
+      for (const [btn,key,caption,help] of [
+        [this.#liquidations,this.#settingsKeys.liquidations,t('Liquidations'),HELP.liquidations.tip],
+        [this.#liqLevels,this.#settingsKeys.liqLevels,t('Liq levels'),HELP.liqLevels.tip]
+      ] as const) {
+        btn.disabled = key.disabled = india;
+        btn.textContent = caption + (india ? ' N/A' : '');
+        const reason = 'Dhan supplies no verified forced-exit events or position-level liquidation prices here. See OI stress for a separate proxy.';
+        setTip(btn,india ? reason : help);
+        key.title = btn.title = india ? reason : '';
+      }
+      this.#absorption.textContent = india ? 'Absorption ~' : t('Absorption');
+      setTip(this.#absorption,india ? 'Estimated from continuous sampled volume at a held quote. Unknown direction, gaps and stale trades are excluded.' : HELP.absorption.tip);
+    }
     this.#toggleButtons.forEach((b, i) => b.classList.toggle('on', state.show[PANE_TOGGLES[i]![0]]));
     lamp(this.#trades, state.show.bubbles); lamp(this.#liquidations, state.liquidations.on); lamp(this.#liqLevels, state.liqLevels.on); lamp(this.#absorption, state.absorption.on); lamp(this.#highlights, state.highlight.on); lamp(this.#traded, state.show.traded); lamp(this.#keyLevels, state.keyLevels.on); lamp(this.#vwap, state.vwap.on); lamp(this.#tpo, state.tpo.on); lamp(this.#scripts, state.show.script); lamp(this.#footprint, state.show.footprint); lamp(this.#range, state.rangeTool || state.range !== null); lamp(this.#rangeCorner, state.rangeTool || state.range !== null);
     if (this.#tapeTab.checked !== state.phoneTapeTab) this.#tapeTab.checked = state.phoneTapeTab;
@@ -2980,6 +3009,16 @@ export class Toolbar {
   /** The absorption settings: whether the marks show, how the threshold is set, and the threshold each venue is judged at now. */
   #buildAbsorption(tools: HTMLElement, body: HTMLElement, rebuild: () => void): void {
     const a = this.store.state.absorption, L = ABSORPTION_LIMITS;
+    if(this.store.state.marketId.startsWith('dhan:')){
+      const update=(patch:Partial<AbsorptionSettings>)=>this.store.set({absorption:{...this.store.state.absorption,...patch}});
+      body.append(switchRow('Estimated absorption','Use observed quote persistence and cumulative volume.',a.on,on=>update({on})),
+        note('Three consecutive samples must touch the same bid or ask. Each volume increase must reach 25% of prior displayed size and at least 80% must remain. Gaps, stale prints and unknown quantities reset the count.'),
+        note('A square shows the latest qualifying interval. The feed does not confirm aggressor direction, hidden orders or actual refills.'),
+        selectRow('Minimum size','Optional floor on price × reported quantity.',[['auto','Held touch'],['fixed','Fixed notional']],a.mode,mode=>{update({mode:mode==='fixed'?'fixed':'auto'});rebuild();}));
+      if(a.mode==='fixed')body.append(numberRow('Price × units (INR)','Uses reported units before any contract multiplier.',{min:L.fixedUsd.min,step:1,value:a.fixedUsd},fixedUsd=>update({fixedUsd})));
+      body.append(switchRow('Show size','Estimated units at confirmation.',a.volume,volume=>update({volume})));
+      return;
+    }
     tools.append(helpButton('absorption'));
     const set = (change: Partial<AbsorptionSettings>, again = false): void => { this.store.set({ absorption: { ...this.store.state.absorption, ...change } }); if (again) rebuild(); };
     body.append(

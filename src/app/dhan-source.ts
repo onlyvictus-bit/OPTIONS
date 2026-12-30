@@ -1,7 +1,11 @@
+import {mountExposure} from './gex-native.ts';
+import {orbCommodity} from '../../backend/gex-mcx.ts';
+import {sampledRange} from './gex-cockpit-model.ts';
 import {mountGex,type GexCursor} from './gex-panel.ts';
 import { t } from './i18n.ts';
 import {createLiquidityFeature} from './liquidity-signals.ts';
-import {mergeHistory} from './dhan-history.ts';
+import {oiStress} from './liquidity-signals.ts';
+import {mergeHistory,recoverBooks,depthLimit} from './dhan-history.ts';
 import {COLUMN_MS} from '../shared/recorder.ts';
 import {recordedEvidence} from './dhan-evidence.ts';
 import {pageNow,replaying,replayPace} from './replay/clock.ts';
@@ -14,8 +18,8 @@ import { useClocks } from './replay/clock.ts';
 
 const origin = 'http://127.0.0.1:18100';
 type State = {instrument:'EQ'|'FNO'; depth:number; index:number; playing:boolean};
-import {analytics,oiBars,period,tickPrice,type Observation} from './dhan-analytics.ts';
-type Frame={cursor?:{seq:string;stamp:string;identity:string;zones:ReturnType<Detector['update']>};mapper:{time:number;symbol:string;bids:[number,number][];asks:[number,number][]};map:{data:Observation & {epoch?:number;ingest_ts_ns?:string;seq_no?:number|string;subindex?:number|string;wire_subindex?:number|string;source_seq?:string|null;contract?:Record<string,unknown>;dataset_revision?:string;microprice?:string;level:number;source:string;instrument:{symbol:string;security_id:string;exchange_segment:string;tick_size:number;lot_size?:number|null;strike?:number;expiry?:string;side?:string}}}};
+import {analytics,nativeProfile,oiBars,period,tickPrice,type Observation} from './dhan-analytics.ts';
+type Frame={cursor?:{seq:string;stamp:string;identity:string;zones:ReturnType<Detector['update']>};mapper:{time:number;symbol:string;bids:[number,number][];asks:[number,number][]};map:{data:Observation & {opening_ms?:number;epoch?:number;ingest_ts_ns?:string;seq_no?:number|string;subindex?:number|string;wire_subindex?:number|string;source_seq?:string|null;contract?:Record<string,unknown>;dataset_revision?:string;microprice?:string;level:number;source:string;instrument:{symbol:string;security_id:string;exchange_segment:string;tick_size:number;lot_size?:number|null;strike?:number;expiry?:string;side?:string}}}};
 async function read<T>(route:string):Promise<T>{
   const response=await fetch(origin+route,{cache:'no-store',signal:AbortSignal.timeout(5000)});
   if(!response.ok)throw Error(t('Replay HTTP ')+response.status);
@@ -246,18 +250,82 @@ async function rawFrames(bar:HTMLElement):Promise<Frame[]>{
     throw e;
   }
 }
-export async function dhanSource():Promise<DataSource>{
+export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSource>{
   let chartCursor:()=>GexCursor|null=()=>null;
   const {bar,metrics}=menu(()=>chartCursor());
   const candles=raw?undefined:showCandles(orb);
+  const head=orb&&typeof window!=='undefined'?document.querySelector<HTMLElement>('#orb-candles > div'):null;
+  const exposure=head?mountExposure(head,text=>orbCommodity(text,'paired'),chartTime):undefined;
   const faults=new Set<string>();
   const features=new MarketFeatures(id=>faults.add(id));
   if(!(raw&&params.get('binary')==='1'))features.register({id:'strong-sr',reset:clearStrong,observe:sample=>observeStrong(sample.book,sample.ltp)});
   if(typeof window!=="undefined")features.register(createLiquidityFeature(document.getElementById("india-nav")!));
   let provider:number[][]=[];
-  let gaps=0,interrupted=false,lastValid=0;
+  const guide=orb?document.createElement('details'):null;
+  const note=guide?document.createElement('div'):null;
+  if(guide&&note){
+    const title=document.createElement('summary');title.textContent='ORB evidence · paper only';
+    guide.id='orb-evidence';guide.style.cssText='display:inline-block;vertical-align:top;cursor:pointer;color:#9de7ec;margin-right:12px';
+    note.style.cssText='position:fixed;top:76px;right:8px;max-width:min(470px,90vw);white-space:pre-line;background:#071d29;color:#def3ed;padding:12px;line-height:1.55;border:1px solid #346375';
+    note.textContent='BLOCKED · Waiting for a fresh underlying book';
+    guide.append(title,note);bar.before(guide);
+  }
+  let cachedBars:number[][]|undefined,minute=-1,opening=0,range:ReturnType<typeof sampledRange>=null;
+  function showContext(f:Frame){
+    if(!note)return;
+    const d=f.map.data,at=f.mapper.time,open=d.opening_ms;
+    if(recorded||interrupted||replaying()){
+      exposure?.hold('No active underlying book');
+      note.textContent='BLOCKED · No current underlying session';return;
+    }
+    exposure?.depth({book:f.mapper,at,symbol:d.instrument.symbol+' '+d.instrument.security_id});
+    if(d.instrument.side||!d.last_trade_ms){
+      exposure?.hold('No active underlying book',true);
+      note.textContent='BLOCKED · No current underlying session';return;
+    }
+    // Completed provider candles have their own timestamps. A quiet tape
+    // must not invalidate them, or supply a fabricated current trade.
+    const id=Math.floor(at/60000);
+    if(open&&(provider!==cachedBars||minute!==id||open!==opening)){
+      // Delayed minutes in a forming bar cannot change the preceding close.
+      // Still require every consecutive minute through that close.
+      const completed=open+Math.floor((at-open)/300000)*300000;
+      range=sampledRange(provider,open,completed);minute=id;cachedBars=provider;opening=open;
+    }
+    if(d.book_only){
+      exposure?.observe({...d.instrument,at,epoch:d.epoch},open?range:null,!!d.gapBefore);
+      note.textContent='BLOCKED · Book only · trade stale or ambiguous';
+      return;
+    }
+    if(!open){
+      exposure?.observe({...d.instrument,at,epoch:d.epoch,ltp:d.ltp},null,!!d.gapBefore);
+      note.textContent='Opening time unavailable · paper guidance blocked';return;
+    }
+    exposure?.observe({...d.instrument,at,epoch:d.epoch,ltp:d.ltp},range,!!d.gapBefore);
+    const clock=(n:number)=>new Date(n).toLocaleTimeString('en-GB',{timeZone:INDIA_TIME_ZONE});
+    const lines=['BLOCKED · '+d.instrument.symbol+' · '+d.instrument.security_id+' · sampled depth',
+      'Book '+clock(at)+' IST · last trade '+clock(d.last_trade_ms)+' IST'+(d.gapBefore?' · gap before book':'')];
+    if(range){
+      const {lower,upper,mid,last,context}=range;
+      lines.push('Opening 15m · '+lower+' – '+upper+' · midpoint '+mid);
+      if(last&&context)lines.push('5m close '+clock(Number(BigInt(last.at)/1000000n))+' · '+last.close+' · '+context.state,
+        context.structure+' · '+context.shift,
+        context.trap?'Potential trap · wait for a new close':context.side?'Invalidation · close back inside the opening range':'Wait for a close outside the range');
+      else lines.push('Waiting for first completed post-range candle');
+    }else lines.push('Opening range unavailable · need consecutive completed minutes');
+    lines.push('See GEX for option exposure. Classified flow and paper execution are unverified.');
+    note.textContent=lines.join('\n');
+  }
+  let gaps=0,interrupted=false,lastValid=0,tradeDeadline=0;
+  function tradeIdle(){
+    tradeDeadline=0;features.reset();
+    candles?.hold('Book only · trade stale or ambiguous');
+    if(note)note.textContent='BLOCKED · Book only · trade stale or ambiguous';
+    if(!replaying())exposure?.idle();
+  }
   function hold(reason:string){
-    interrupted=true;
+    interrupted=true;exposure?.hold(reason);
+    if(note)note.textContent='BLOCKED · '+reason+' · waiting for fresh evidence';
     if(recorded)return;
     features.reset();candles?.hold(reason);
     bar.dataset.mode='Held';bar.textContent=t('ORB / ')+reason+t(' / chart held');
@@ -266,6 +334,7 @@ export async function dhanSource():Promise<DataSource>{
   let socket:WebSocket|undefined,accept:((f:Frame)=>void)|undefined,closed=false,seq=0;
   let seed:Frame[]=[],active='',loading=false,recorded=false;
   const identity=(i:Frame['map']['data']['instrument'])=>JSON.stringify([i.exchange_segment,i.security_id,i.symbol,i.expiry||'',i.strike||0,i.side||'',i.tick_size]);
+  const recovered=new WeakMap<Frame,Frame[]>();
   const pending:Frame[]=[];
   let history:[number,number][]=[];
   const restored=new WeakMap<Frame,[number,number][]>();
@@ -273,8 +342,50 @@ export async function dhanSource():Promise<DataSource>{
     const data=f.map.data,t=data.last_trade_ms??data.timestamp;
     history=restored.get(f)??history;
     if(history.at(-1)?.[0]!==t||history.at(-1)?.[1]!==data.ltp)history.push([t,data.ltp]);
-    if(history.length>300)history.splice(0,history.length-300);
+    if(history.length>depthLimit(data.level))history.splice(0,history.length-depthLimit(data.level));
     restored.delete(f);
+  }
+  // A closed session may have real OHLCV but no matching ladder. Boot the
+  // original workspace from closed minutes only. Never synthesize a book.
+  type Instrument=Frame['map']['data']['instrument'];
+  let useHistory:((source:DataSource)=>void)|undefined,historyOnly=false;
+  function historicalSource(instrument:Instrument):DataSource|undefined{
+    const {exchange_segment:segment,security_id:sid,symbol,tick_size:tick}=instrument;
+    if(!symbol||!segment||!sid||!(Number.isFinite(tick)&&tick>0))return;
+    const historyBars=provider;
+    const saved=mergeHistory(historyBars,[],'1m',0,Infinity,Date.now());
+    const latest=saved.at(-1);
+    if(!latest)return;
+    const id='dhan:'+segment+':'+sid,asOf=latest[0]+59999,now=()=>asOf;
+    const empty=analytics([],id,tick,now);
+    useClocks(()=>performance.now(),now);
+    const kind=segment.endsWith('_EQ')?'spot':instrument.side?'option':'future';
+    const readBars=(tf:string,from:number,to:number)=>mergeHistory(historyBars,[],tf,from,to,asOf+1);
+    const source:DataSource={
+      kind:'server',
+      venues:{catalog:async()=>({venues:[{id:'dhan',name:t('ORB reader'),selected:true,supported:true,recommended:true,status:'Historical OHLCV'}],limit:1,recommendedKnown:true}),apply:async()=>{}},
+      bootstrap:async()=>({asOf,now:asOf,dataMode:'replay',markPrice:latest[4],markInstrumentId:id,
+        markets:[{id,instrumentId:id,venue:'dhan',base:symbol,quote:'INR',marketType:kind,tickSize:tick,symbol}],
+        layers:{},steps:{[id]:tick},recorded:{},columnMs:1000,timeframes:['1m'],oiReferences:[]}),
+      connect(h){
+        h.onOpen();
+        h.onTick({t:'tick',price:latest[4],asOf,instrumentId:id,candles:{[id]:[latest[0],latest[1],latest[2],latest[3],latest[4],latest[5]]}});
+        return {close(){closed=true;guide?.remove();exposure?.close();socket?.close();},tape(){}};
+      },
+      candles:async(inst,tf,from,to)=>inst===id?readBars(tf,from,to):[],
+      columns:async(_,from,to,stepMs)=>({from,to,stepMs,instruments:[]}),
+      oi:async()=>[],prints:async()=>[],
+      longShort:async()=>({id,population:null,periodMs:0,points:[],status:'unsupported'}),
+      flow:async(ids,from,to)=>empty.flow.frame(ids,from,to),
+      footprint:async(inst,tf,from,to,step,cuts)=>empty.fp.query(inst,from,to,period(tf),step,cuts),
+      sizes:async(ids,windows,cuts)=>empty.fp.sizes(ids,windows,cuts),
+      profile:async(ids,from,to,step)=>nativeProfile(empty.fp.profile(ids,from,to,step),[]),
+      range:async(ids,from,to,band,step)=>empty.fp.range(ids,from,to,band,step),
+      valueAreas:async(ids,windows,step,share)=>empty.fp.valueAreas(ids,windows,step,share),
+      absorption:async(ids,mins,from,to,limit)=>empty.absorption.ask(ids,mins,from,to,limit),
+      absorptionProfile:async(ids,mins,from,to,step)=>empty.absorption.profile(ids,mins,from,to,step)
+    };
+    return source;
   }
   function listen(){
     if(closed)return;
@@ -283,6 +394,9 @@ export async function dhanSource():Promise<DataSource>{
     const current=socket;
     const watchdog=setInterval(()=>{
       if(lastValid&&!interrupted&&Date.now()-lastValid>15000)hold(t('Stale snapshot'));
+      if(!interrupted&&tradeDeadline&&Date.now()>tradeDeadline&&!replaying()){
+        tradeIdle();bar.textContent+=' · Book only · trade stale or ambiguous';
+      }
       if(Date.now()-last>24000)current.close();
     },1000);
     socket.onmessage=e=>{
@@ -291,9 +405,21 @@ export async function dhanSource():Promise<DataSource>{
         const m=JSON.parse(e.data);
         if(m.selection){
           const next=identity(m.selection);
-          if(active&&active!==next&&(recorded||seq)){location.reload();return;}
-          active=next;provider=Array.isArray(m.archive?.bars)?m.archive.bars:[];
-          if(!recorded)candles?.selectInstrument(m.selection,m.archive);
+          if(active&&active!==next&&(recorded||seq||historyOnly)){location.reload();return;}
+          // A selection can be repeated without history. Never poison the candle
+          // renderer with undefined or carry another instrument's bars forward.
+          if(active!==next||m.archive!=null){
+            provider=Array.isArray(m.archive?.bars)?m.archive.bars:[];
+            if(!recorded)candles?.selectInstrument(m.selection,{...m.archive,bars:provider});
+          }
+          active=next;
+          if(!historyOnly&&!m.hasDepth&&m.status==='Market closed'&&!seq&&useHistory){
+            const saved=historicalSource(m.selection);
+            if(saved){
+              historyOnly=true;hold(m.status);candles?.minimize?.();useHistory(saved);useHistory=undefined;
+              return;
+            }
+          }
           if(m.hasDepth&&!loading&&!seq&&!recorded&&m.status!=='ORB'){
             loading=true;
             void fetch('/recorded-depth').then(r=>r.json()).then((rows:Frame[])=>{
@@ -307,21 +433,68 @@ export async function dhanSource():Promise<DataSource>{
         if(m.status!=='ORB'){hold(String(m.status));return;}
         if(!Number.isSafeInteger(m.seq)||m.seq<1||m.frame?.map?.data?.source!=='orb')throw Error('Invalid sequence');
         if(m.seq<seq){location.reload();return;}
-        if(m.seq===seq){if(interrupted)location.reload();return;}
+        // A heartbeat after a hold is still the same analytical event.
+        // Keep waiting for a new sequence instead of reloading the chart.
+        if(m.seq===seq)return;
         if(active&&identity(m.frame.map.data.instrument)!==active){hold(t('Instrument mismatch'));return;}
-        if(Array.isArray(m.history))restored.set(m.frame,m.history);
-        if(seq&&(interrupted||m.seq>seq+1||m.frame.map.data.gapBefore)){
-          features.reset();gaps++;m.frame.map.data.gapBefore=true;
+        const now=Date.now(),source=m.frame.map.data;
+        if(!Number.isSafeInteger(source.timestamp)||!Number.isSafeInteger(source.last_trade_ms)||source.last_trade_ms<=0||
+          now-source.timestamp>15000||Math.max(source.timestamp,source.last_trade_ms)>now+2000||
+          source.book_only!==undefined&&typeof source.book_only!=='boolean'){
+          hold(t('Stale snapshot'));return;
         }
-        accept?.(m.frame);seq=m.seq;interrupted=false;lastValid=Date.now();
+        // accept renders synchronously. If validation throws the catch restores the hold.
+        // An execution can age in transit while its independently validated book stays current.
+        if(now-source.last_trade_ms>15000)source.book_only=true;
+        const prefix=recoverBooks(m.backfill,seq,m.seq,(v):v is Frame=>{
+          const d=(v as Frame|undefined)?.map?.data;
+          return !!d&&d.source==='orb'&&identity(d.instrument)===identity(source.instrument)&&
+            d.epoch===source.epoch&&d.level===source.level;
+        },source.level);
+        // Preflight the whole recovered window before exposing any of it. Only the head
+        // must be fresh now. Earlier observations were validated at receipt by the host.
+        const batch=[...prefix,m.frame as Frame];
+        let prior:Frame['map']['data']|undefined;
+        const check=prefix.length||!seq?new DhanReplayConnector(source.instrument.symbol):undefined;
+        for(const f of batch){
+          const d=f.map.data;
+          if(!Number.isSafeInteger(d.last_trade_ms)||d.last_trade_ms!<=0||d.last_trade_ms!>d.timestamp+2000||
+             d.book_only!==undefined&&typeof d.book_only!=='boolean'||
+             d.gapBefore!==undefined&&typeof d.gapBefore!=='boolean'||
+             (prior&&(d.volume<prior.volume||d.last_trade_ms!<prior.last_trade_ms!)))throw Error('Invalid recovered clocks');
+          if(d.timestamp-d.last_trade_ms!>15000)d.book_only=true;
+          if(prior&&d.timestamp-prior.timestamp>5000)d.gapBefore=true;
+          if(check)validateBook(f,source.instrument,source.level,'orb',check);
+          prior=d;
+        }
+        const missing=seq>0&&m.seq-prefix.length>seq+1;
+        if(missing||seq&&interrupted&&!prefix.length)batch[0]!.map.data.gapBefore=true;
+        if(prefix.length)recovered.set(m.frame,prefix);
+        if(Array.isArray(m.history)&&m.history.length<=depthLimit(source.level)&&m.history.every((r:unknown)=>
+          Array.isArray(r)&&r.length===2&&Number.isSafeInteger(r[0])&&r[0]<=source.timestamp+2000&&
+          Number.isFinite(r[1])&&r[1]>0))restored.set(m.frame,m.history);
+        if(historyOnly){
+          validateBook(m.frame,source.instrument,source.level,'orb',new DhanReplayConnector(source.instrument.symbol));
+          location.reload();return;
+        }
+        // accept validates and renders synchronously. Its first recovered book must
+        // see the resumed state. Any validation error re-enters hold below.
+        interrupted=false;
+        accept?.(m.frame);
+        seq=m.seq;lastValid=source.timestamp;
+        tradeDeadline=source.book_only?0:source.last_trade_ms+15000;
       }catch{hold(t('Invalid ORB frame'));}
     };
     socket.onclose=()=>{clearInterval(watchdog);if(!closed){hold(t('Disconnected'));setTimeout(listen,2500);}};
   }
-  const frames:Frame[]=orb?[await new Promise<Frame>(resolve=>{
-    accept=f=>{accept=next=>{if(pending.length>=300)pending.shift();pending.push(next);};resolve(f);};
+  const loaded=orb?await new Promise<Frame|DataSource>(resolve=>{
+    useHistory=resolve;
+    accept=f=>{accept=next=>{if(pending.length>=depthLimit(next.map.data.level))pending.shift();pending.push(next);};resolve(f);};
     listen();
-  })]:raw?await rawFrames(bar):archived?await (await fetch('/archive.json?key='+encodeURIComponent(params.get('key')??''))).json():await read<Frame[]>(scenario==='sideways'?'/frames':'/scenario/'+encodeURIComponent(scenario));
+  }):undefined;
+  useHistory=undefined;
+  if(loaded&&'bootstrap' in loaded)return loaded;
+  const frames:Frame[]=loaded?[loaded]:raw?await rawFrames(bar):archived?await (await fetch('/archive.json?key='+encodeURIComponent(params.get('key')??''))).json():await read<Frame[]>(scenario==='sideways'?'/frames':'/scenario/'+encodeURIComponent(scenario));
   const binary=raw&&params.get('binary')==='1';
   const transport=params.get('transport');
   const columns=binary&&transport==='columns';
@@ -360,26 +533,36 @@ export async function dhanSource():Promise<DataSource>{
     frames.length=1;
   }
   if(recorded)frames.splice(0,frames.length,...seed);
+  else if(orb){
+    const prefix=recovered.get(frames[0]!)??[];
+    recovered.delete(frames[0]!);
+    frames.unshift(...prefix);
+    gaps=frames.slice(1).filter(f=>f.map.data.gapBefore).length;
+  }
   let first=frames[0]!,meta=first.map.data.instrument;
   seed=[];
-  const initial:State=(archived||recorded)?{index:frames.length-1,depth:first.map.data.level,instrument:meta.exchange_segment==='NSE_EQ'?'EQ':'FNO',playing:false}:orb?{index:0,depth:first.map.data.level as State['depth'],instrument:meta.exchange_segment==='NSE_FNO'?'FNO':'EQ',playing:true}:await read<State>('/state');
+  const initial:State=(archived||recorded)?{index:frames.length-1,depth:first.map.data.level,instrument:meta.exchange_segment==='NSE_EQ'?'EQ':'FNO',playing:false}:orb?{index:frames.length-1,depth:first.map.data.level as State['depth'],instrument:meta.exchange_segment==='NSE_FNO'?'FNO':'EQ',playing:true}:await read<State>('/state');
   const symbol=first.mapper.symbol,checked=new DhanReplayConnector(symbol),tick=meta.tick_size;
   if(!Number.isFinite(tick)||tick<=0||!frames[initial.index])throw Error('Invalid Dhan replay');
   function validate(row:Frame){
-    const data=row.map.data;
-    if(!Number.isSafeInteger(data.level)||data.level<1||data.level>4096||JSON.stringify(data.instrument)!==JSON.stringify(meta)||data.source!==(raw?'raw':recorded||archived?'archive':orb?'orb':'synthetic')||(!orb&&!archived&&data.instrument.exchange_segment!=='NSE_'+initial.instrument)||
-       row.mapper.time!==data.timestamp||data.level!==initial.depth||(!raw&&!orb&&!archived&&(row.mapper.bids.length!==initial.depth||row.mapper.asks.length!==initial.depth))||
+    validateBook(row,meta,initial.depth,raw?'raw':recorded||archived?'archive':orb?'orb':'synthetic',checked);
+  }
+  function validateBook(row:Frame,expected:Frame['map']['data']['instrument'],depth:number,source:string,connector:DhanReplayConnector){
+    const data=row.map.data,tick=expected.tick_size;
+    if(!Number.isFinite(tick)||tick<=0)throw Error('Invalid tick');
+    if(!Number.isSafeInteger(data.level)||data.level<1||data.level>4096||JSON.stringify(data.instrument)!==JSON.stringify(expected)||data.source!==source||(!orb&&!archived&&data.instrument.exchange_segment!=='NSE_'+initial.instrument)||
+       row.mapper.time!==data.timestamp||data.level!==depth||(source==='synthetic'&&(row.mapper.bids.length!==depth||row.mapper.asks.length!==depth))||
        (!raw&&(!Number.isFinite(data.ltp)||data.ltp<=0||!Number.isSafeInteger(data.volume)||data.volume<0)))throw Error('Unexpected Dhan frame');
     for(const side of ['bids','asks'] as const){
       const original=data.depth[side==='bids'?'buy':'sell'];
-      if(!original.length||original.length>initial.depth||original.length!==row.mapper[side].length)throw Error('Depth count mismatch');
+      if(!original.length||original.length>depth||original.length!==row.mapper[side].length)throw Error('Depth count mismatch');
       row.mapper[side].forEach(([p,q],i)=>{
         const r=original[i] as {price:number;quantity:number;orders:number};
-        if(r.price!==p||r.quantity!==q||!Number.isSafeInteger(r.orders)||r.orders<0||Math.abs(p/tick-Math.round(p/tick))>.001)throw Error('Invalid level');
+        if(r.price!==p||r.quantity!==q||!Number.isSafeInteger(r.orders)||r.orders<0||r.orders>4294967295||q>4294967295||Math.abs(p/tick-Math.round(p/tick))>.001)throw Error('Invalid level');
       });
     }
     if(!raw)data.ltp=tickPrice(data.ltp,tick);
-    checked.onMessage(JSON.stringify(row.mapper));row.mapper={symbol,...checked.snapshot()};
+    connector.onMessage(JSON.stringify(row.mapper));row.mapper={symbol:expected.symbol,...connector.snapshot()};
   }
   frames.forEach(validate);
   const id='dhan:'+meta.exchange_segment+':'+meta.security_id;
@@ -389,6 +572,7 @@ export async function dhanSource():Promise<DataSource>{
   const tape=raw&&evidenceInput?recordedEvidence(evidenceInput,id,tick,binary?pageNow:now,first.mapper.time,params.get('lane')==='estimated',bar,horizon,binary):undefined;
   const calculate=()=>analytics(raw?[]:frames.slice(0,index+1).map(f=>f.map.data),id,tick,raw?now:undefined);
   let stats=calculate();
+  let stressCache:{head:Frame;at:number;map:ReturnType<typeof oiStress>}|undefined;
   const side=(levels:[number,number][])=>{
     const prices=Float64Array.from(levels,x=>x[0]);
     return {lo:prices,hi:prices.slice(),usd:Float64Array.from(levels,x=>x[0]*x[1])};
@@ -413,6 +597,7 @@ export async function dhanSource():Promise<DataSource>{
   }
   function describe(s:State){
     const row=frames[index]!.mapper;
+    if(guide)showContext(frames[index]!);
     const a=row.asks[0]!,b=row.bids[0]!;
     if(raw){
       bar.dataset.mode='Archive';
@@ -426,23 +611,34 @@ export async function dhanSource():Promise<DataSource>{
     const micro=(b[0]*a[1]+a[0]*b[1])/(a[1]+b[1]);
     if(archived||recorded)bar.dataset.mode='Archive';else if(orb)bar.dataset.mode='Sampled';else bar.dataset.mode='Synthetic';bar.textContent=[(archived||recorded)?t('RECORDING / ')+new Date(row.time).toLocaleDateString('en-IN',{timeZone:INDIA_TIME_ZONE}):orb?t('ORB · observed snapshots'):t('SYNTHETIC · ')+scenario,symbol,meta.exchange_segment,kind,meta.expiry,meta.strike,meta.side,meta.lot_size?'lot '+meta.lot_size:t('lot unverified'),(index+1)+' / '+frames.length,
       new Date(row.time).toLocaleTimeString('en-GB',{timeZone:INDIA_TIME_ZONE})+' IST',s.depth+' levels',row.bids.length+'×'+row.asks.length,t('Bid ₹')+b[0].toFixed(digits),t('Ask ₹')+a[0].toFixed(digits),
-      recorded?t('Recorded depth / waiting for ORB'):orb?t('Sampled'):s.playing?t('Playing'):t('Paused')].filter(Boolean).join('   ·   ');
+      recorded?t('Recorded depth / waiting for ORB'):frames[index]!.map.data.book_only?'Book only · trade stale or ambiguous · midpoint mark':orb?t('Sampled'):s.playing?t('Playing'):t('Paused')].filter(Boolean).join('   ·   ');
+    if(frames[index]!.map.data.book_only){
+      metrics.textContent=['L1 imbalance '+(imbalance*100).toFixed(2)+'%',t('Micro ₹')+micro.toFixed(4),
+        t('Spread ₹')+(a[0]-b[0]).toFixed(digits),'Trade flow unavailable · guidance blocked'].join(' / ');
+      return;
+    }
     metrics.textContent=['L1 imbalance '+(imbalance*100).toFixed(2)+'%',t('Micro ₹')+micro.toFixed(4),t('Spread ₹')+(a[0]-b[0]).toFixed(digits),t('Volume Δ ')+sum.volume,t('Est. VWAP ')+(sum.vwap?.toFixed(4)??'—'),'POC '+(sum.poc??'—'),t('Est. CVD ')+sum.cvd,t('Unknown ')+sum.unknown,stats.label+t(' prints & footprint · INR')].join('   /   ');
   }
-  function send(h:LiveHandlers,state:State,firstRun=false){
+  function send(h:LiveHandlers,state:State,firstRun=false,recoveredCount=0){
     const previous=firstRun?0:stats.prints.length;
 
-    const start=firstRun?0:orb?state.index:index+1;
+    const start=firstRun?0:orb?state.index-recoveredCount:index+1;
     if(firstRun){faults.clear();features.reset();}
     for(let j=start;!replaying()&&j<=state.index;j++){
       const f=frames[j]!,d=f.map.data;
-      if(d.gapBefore)features.reset();
+      if(d.gapBefore||d.book_only)features.reset();
+      if(d.book_only)continue;
       features.publish({version:1,instrument:id,epoch:d.epoch??0,source:recorded||archived?'archive':orb?'orb':'synthetic',depth:d.level,book:f.mapper,ltp:raw?midpoint(f):d.ltp,tick,volume:d.volume,...(d.last_trade_ms===undefined?{}:{lastTradeMs:d.last_trade_ms})});
     }
     index=state.index;if(!raw)stats=calculate();
     const row=frames[index]!.mapper;
-    if(!replaying())describe(state);
-    bar.title=raw?t('Midpoint')+t(' = (B₁ + A₁) / 2 · MBP = (ΣB − ΣA) / (ΣB + ΣA) · B,A = p × q'):t('Sampled book. Volume, VWAP, CVD and trade sizes cover retained observations only. No confirmed trade direction. Liquidations, funding, long/short and absorption unavailable.');
+    if(!replaying()){
+      describe(state);
+      const since=frames[start]?.mapper.time??row.time;
+      const marks=stats.absorption.groups.filter(g=>g.t0>=since);
+      if(marks.length)h.onAbsorption?.(marks,[]);
+    }
+    bar.title=raw?t('Midpoint')+t(' = (B₁ + A₁) / 2 · MBP = (ΣB − ΣA) / (ΣB + ΣA) · B,A = p × q'):t('Sampled book. Volume, VWAP, CVD and trade sizes cover retained observations only. No confirmed trade direction. Absorption is estimated. Forced liquidation, funding and long/short data unavailable.');
     if(!replaying()&&(gaps||faults.size))metrics.textContent=t('Gaps: ')+gaps+' / '+(faults.size?t('Indicator error: ')+[...faults].join(', ')+' / ':'')+metrics.textContent;
     if(replaying()){ /* Replay controls own the visible observations. */ }else if(recorded||archived){
       candles?.depth(row.bids,row.asks);
@@ -450,6 +646,9 @@ export async function dhanSource():Promise<DataSource>{
     }else if(orb){
       const a=frames[index]!.map.data;
       candles?.depth(row.bids,row.asks);
+      if(a.book_only){
+        tradeIdle();levels(h,frames[index]!);markBook(h,frames[index]!);return;
+      }
       remember(frames[index]!);
       candles?.update(history.map(([last_trade_ms,ltp])=>({timestamp:a.timestamp,last_trade_ms,ltp,level:a.level,instrument:meta})));
     }else candles?.update(frames.slice(0,index+1).map(f=>f.map.data));
@@ -459,10 +658,11 @@ export async function dhanSource():Promise<DataSource>{
       if(!replaying())markBook(h,frames[index]!);
       return;
     }
+    if(frames[index]!.map.data.book_only)return;
     const c=stats.candles('1m',0,Infinity).at(-1)!;
     h.onTick({t:'tick',price:c[4],asOf:now(),instrumentId:id,candles:{[id]:[c[0],c[1],c[2],c[3],c[4],c[5]]}});
     const prints=orb&&!firstRun
-      ?(stats.printRows.at(-1)===index?stats.prints.slice(-1):[])
+      ?stats.prints.filter((_,i)=>stats.printRows[i]!>=start)
       :stats.prints.slice(previous);
     if(prints.length){h.onPrints(prints.map(p=>[p.t,p.id,p.side,p.price,p.usd,null,null,null,p.is_estimated]));h.onFlow?.([...stats.updates.values()].filter(u=>u[1]>=Math.floor(prints[0]!.t/1000)*1000));}
   }
@@ -538,6 +738,7 @@ export async function dhanSource():Promise<DataSource>{
     function sync(){
       slider.max=String(index);slider.disabled=index===0;
       const replay=replaying();
+      if(note&&replay)note.textContent='BLOCKED · historical cursor · current guide suspended';
       latest.hidden=!replay;
       if(!replay||replayPace()!==0)pinned=undefined;
       if(!replay&&!seeking){slider.value=String(index);return;}
@@ -568,14 +769,17 @@ export async function dhanSource():Promise<DataSource>{
       if(!forward)features.reset();
       for(const f of forward?prefix.slice(lastSample+1):prefix){
         const d=f.map.data;
-        if(d.gapBefore)features.reset();
+        if(d.gapBefore||d.book_only)features.reset();
+        if(d.book_only)continue;
         features.publish({version:1,instrument:id,epoch:d.epoch??0,source:'archive',depth:d.level,book:f.mapper,ltp:raw?midpoint(f):d.ltp,tick,volume:d.volume,...(d.last_trade_ms===undefined?{}:{lastTradeMs:d.last_trade_ms})});
       }
       lastSample=n;
       if(binary){levels(h,row);h.onHistory?.(true);}
-      if(raw)markBook(h,frames[n]!);
+      if(raw||row.map.data.book_only)markBook(h,row);
       candles?.depth(row.mapper.bids,row.mapper.asks);
-      candles?.update(prefix.map(f=>f.map.data),recorded||archived||replay);
+      const samples=prefix.map(f=>f.map.data).filter(d=>!d.book_only);
+      if(samples.length)candles?.update(samples,recorded||archived||replay);
+      if(row.map.data.book_only)candles?.hold('Book only · no current trade');
       if(replay){
         bar.dataset.mode='Replay';bar.textContent=t('REPLAY / ')+symbol+' / '+(n+1)+' of '+frames.length+' / '+new Date(shown).toLocaleTimeString('en-GB',{timeZone:INDIA_TIME_ZONE})+' IST';
         if(row.cursor){
@@ -593,9 +797,17 @@ export async function dhanSource():Promise<DataSource>{
   }
   return {
     kind:'server',
+    oiStress:(market,asOf)=>{
+      if(market!==id)return;
+      const at=Math.min(asOf,now());
+      if(stressCache?.head===frames[index]&&stressCache.at===at)return stressCache.map;
+      const map=oiStress(frames.slice(0,index+1).map(f=>f.map.data),at);
+      stressCache={head:frames[index]!,at,map};
+      return map;
+    },
     ...(raw?{replayCandles:(tf:string,at:number)=>tape?.candles(tf,0,Infinity,at)??[]}:{}),
     venues:{catalog:async()=>({venues:[{id:'dhan',name:orb?t('ORB reader'):t('Dhan replay'),selected:true,supported:true,recommended:true,status:orb?t('ORB snapshots'):t('offline replay')}],limit:1,recommendedKnown:true}),apply:async()=>{}},
-    bootstrap:async()=>({asOf:now(),now:now(),dataMode:'replay',markPrice:raw?midpoint(frames[index]!):frames[index]!.map.data.ltp,markInstrumentId:id,
+    bootstrap:async()=>({asOf:now(),now:now(),dataMode:'replay',markPrice:raw||frames[index]!.map.data.book_only?midpoint(frames[index]!):frames[index]!.map.data.ltp,markInstrumentId:id,
        markets:[{id,instrumentId:id,venue:'dhan',base:symbol,quote:'INR',marketType:kind,tickSize:tick,symbol}],
        layers:{},steps:{[id]:tick},recorded:{[id]:{first:first.mapper.time,last:now()}},columnMs:1000,timeframes:['1m'],oiReferences:[]}),
     connect(h){
@@ -707,7 +919,13 @@ export async function dhanSource():Promise<DataSource>{
         accept=f=>{
           const d=f.map.data;
           if(identity(d.instrument)!==identity(meta)){location.reload();return;}
-          const reset=recorded||d.epoch!==first.map.data.epoch||d.level!==initial.depth||d.volume<frames.at(-1)!.map.data.volume;
+          const prefix=recovered.get(f)??[];
+          recovered.delete(f);
+          const oldest=prefix[0]??f;
+          const reset=recorded||d.epoch!==first.map.data.epoch||d.level!==initial.depth;
+          if(!reset&&(oldest.mapper.time<now()||oldest.map.data.volume<frames.at(-1)!.map.data.volume||
+             oldest.map.data.last_trade_ms!<frames.at(-1)!.map.data.last_trade_ms!))throw Error('Regressing ORB observation');
+          if(!reset&&oldest.mapper.time-now()>5000)oldest.map.data.gapBefore=true;
           if(reset){
             if(d.source!=='orb'||d.timestamp<now())throw Error('Out of order transition');
             const old={recorded,first,meta,depth:initial.depth,playing:initial.playing};
@@ -716,14 +934,26 @@ export async function dhanSource():Promise<DataSource>{
               recorded=old.recorded;first=old.first;meta=old.meta;initial.depth=old.depth;initial.playing=old.playing;throw e;
             }
             if(replaying())window.dispatchEvent(new CustomEvent('mapper-seek',{detail:null}));
-            gaps=0;frames.splice(0,frames.length,f);history=[];
-            send(h,{...initial,index:0},true);h.onHistory?.();return;
+            gaps=prefix.length?prefix.slice(1).concat(f).filter(r=>r.map.data.gapBefore).length:0;
+            frames.splice(0,frames.length,...prefix,f);history=[];
+            send(h,{...initial,index:frames.length-1},true);h.onHistory?.(true);return;
           }
-          validate(f);frames.push(f);if(frames.length>300)frames.shift();
-          send(h,{...initial,index:frames.length-1});h.onHistory?.();
+          // Backfill updates both the live interval and the historical queries.
+          validate(f);
+          for(const row of prefix){
+            if(row.map.data.gapBefore)gaps++;
+            if(!row.map.data.book_only)remember(row);
+          }
+          if(d.gapBefore)gaps++;
+          frames.push(...prefix,f);
+          const limit=depthLimit(d.level);
+          if(frames.length>limit)frames.splice(0,frames.length-limit);
+          send(h,{...initial,index:frames.length-1},false,prefix.length);
+          if(prefix.length)h.onLate?.(oldest.mapper.time,d.timestamp+1);
+          h.onHistory?.();
         };
         for(const f of pending.splice(0))accept(f);
-        return {close(){closed=true;disposeReplay();socket?.close();},tape(){}};
+        return {close(){closed=true;guide?.remove();exposure?.close();disposeReplay();socket?.close();},tape(){}};
       }
       async function sync(){
         try{
@@ -752,7 +982,7 @@ export async function dhanSource():Promise<DataSource>{
       for(let i=0;i<=end;i++){
         const f=frames[i]!,time=f.mapper.time;
         if(time<from||time>=to||(binary&&replaying()&&time>pageNow()))continue;
-        if(binary&&selected.at(-1)?.mapper.time===time)selected.pop();
+        if((binary||orb)&&selected.at(-1)?.mapper.time===time)selected.pop();
         selected.push(f);
       }
       const size=selected.reduce((total,r)=>total+r.mapper.bids.length+r.mapper.asks.length,0);
@@ -772,10 +1002,10 @@ export async function dhanSource():Promise<DataSource>{
     flow:async(ids,from,to)=>(tape??stats).flow.frame(ids,from,to),
     footprint:async(inst,tf,from,to,step,cuts)=>(tape??stats).fp.query(inst,from,to,period(tf),step,cuts),
     sizes:async(ids,windows,cuts)=>(tape??stats).fp.sizes(ids,windows,cuts),
-    profile:async(ids,from,to,step)=>(tape??stats).fp.profile(ids,from,to,step),
+    profile:async(ids,from,to,step)=>nativeProfile((tape??stats).fp.profile(ids,from,to,step),tape?.classified??stats.trades),
     range:async(ids,from,to,band,step)=>(tape??stats).fp.range(ids,from,to,band,step),
     valueAreas:async(ids,windows,step,share)=>(tape??stats).fp.valueAreas(ids,windows,step,share),
-    absorption:async()=>({groups:[],floors:{},minutes:[],capped:[]}),
-    absorptionProfile:async(_,__,from,to)=>({from,to,instruments:[],incomplete:[],cut:[]})
+    absorption:async(ids,mins,from,to,limit)=>stats.absorption.ask(ids,mins,from,Math.min(to,pageNow()+1),limit),
+    absorptionProfile:async(ids,mins,from,to,step)=>stats.absorption.profile(ids,mins,from,Math.min(to,pageNow()+1),step)
   };
 }

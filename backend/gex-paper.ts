@@ -278,7 +278,7 @@ type DecisionInput={inputHash:string;capture:string|null;asOf:string;sessionOpen
  volume:Record<string,string>|null;modelVersion:string};
 export function decisionEvidence(d:DecisionInput,e?:DecisionEvidence){
  const result={flow:false,contract:false,risk:false,history:false,notes:[] as string[],tape:null as ReturnType<typeof classifiedTape>|null,
-   selected:null as PaperCandidate|null,maximumLoss:null as number|null};
+   selected:null as PaperCandidate|null,plan:null as {key:string;request:PaperInput}|null,maximumLoss:null as number|null};
  if(!e){result.notes.push('No linked evidence file');return result;}
  const future=d.books.find(b=>b.key===d.futureKey&&b.kind==='FUT'),now=BigInt(d.asOf),age=BigInt(d.maxAge);
  if(!future||!d.capture||d.capture!==e.capture||d.inputHash!==e.inputHash||e.asOf!==d.asOf||e.futureKey!==d.futureKey||
@@ -346,14 +346,16 @@ export function decisionEvidence(d:DecisionInput,e?:DecisionEvidence){
    }
    if(inconsistent)result.notes.push(inconsistent+' paired quotes outside modeled put-call parity');
    result.contract=options.length>0;
-   const comparison=comparePaperContracts({options,underlying:d.underlying,right:d.side,spotEntry:d.spot,spotTarget:d.target,
+   const request:PaperInput={options,underlying:d.underlying,right:d.side,spotEntry:d.spot,spotTarget:d.target,
      spotStop:d.stop,entryAt:d.asOf,targetAt:String(end),stopAt:String(end),lots:p.lots,minimumNetRR:p.minimumNetRR,
-     maxQuoteAgeNs:d.maxAge,costs:p.costs,rate:d.rate,dividend:d.dividend,requireAskDepth:true,maxDebit:p.maxDebit});
+     maxQuoteAgeNs:d.maxAge,costs:p.costs,rate:d.rate,dividend:d.dividend,requireAskDepth:true,maxDebit:p.maxDebit};
+   const comparison=comparePaperContracts(request);
    const best=comparison.candidates.find(c=>c.status==='ELIGIBLE');
    if(!best)throw Error(comparison.reasons.join(' · '));
    const units=options.find(o=>o.key===best.key)!.lot*p.lots;
    result.maximumLoss=best.entryPremium!*units+cost(units,p.costs);
    result.selected=best;result.risk=true;
+   result.plan={key:best.key,request};
    if(e.audit){
      const a=e.audit,fees=reconcileCharges(a,p.costs.entryFixed,p.costs.exitFixed);
      result.notes.push((a.kind==='synthetic'?'SYNTHETIC':'Unverified contract note')+' · '+a.broker+' · '+a.reference+' · '+best.key+' · '+units+' units',

@@ -118,6 +118,8 @@ export interface FlowReach { loading: boolean; from: number | null }
  * browser (`BrowserSource`). Both produce the same frames, series and history, so nothing above this line knows which it is.
  */
 export interface DataSource {
+  /** Optional observed OI contraction. Never a liquidation event or a projected position. */
+  oiStress?(market:string,asOf:number):import('./liquidity-signals.ts').StressMap | undefined;
   /** Sources with point-in-time provider history must not use synthetic forming bars. */
   replayCandles?(tf: string, asOf: number): CandleRow[];
   readonly kind: 'server' | 'browser';

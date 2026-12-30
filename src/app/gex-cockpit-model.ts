@@ -1,4 +1,24 @@
 import {ltWeight} from '../shared/lt-sample.ts';
+import {gammaGexScore,type GammaGexFrame} from '../../backend/gex-study.ts';
+
+export const chartStudies=['Momentum','Depth sync','ORB study'] as const;
+export function studyRequest(value:unknown,origin:string,parent:boolean){
+ if(!parent||origin!=='http://127.0.0.1:63863'||!value||typeof value!=='object'||
+    !('type' in value)||value.type!=='lmf-study'||!('name' in value))return null;
+ return value.name===''?'':chartStudies.find(n=>n===value.name)??null;
+}
+export function depthReading(b:DepthBook,half=25){
+ const stats=depthStats(b,half),[bid,bq]=b.bids[0],[ask,aq]=b.asks[0];
+ return {...stats,micro:(bid*aq+ask*bq)/(bq+aq)};
+}
+type DatedFrame=Omit<GammaGexFrame,'options'>&{options:readonly (GammaGexFrame['options'][number]&{expiry:string})[]};
+export function expiryScores(frames:readonly DatedFrame[]){
+ const dates=[...new Set(frames.at(-1)?.options.map(o=>o.expiry))].sort();
+ return dates.map(expiry=>{
+   const input=frames.slice(-2).map(f=>({...f,options:f.options.filter(o=>o.expiry===expiry)}));
+   return {expiry,score:gammaGexScore(input)};
+ });
+}
 
 export type DepthBook={bids:[number,number][];asks:[number,number][]};
 export function depthStats(book:DepthBook,halfLife:number,inner=1,outer=2.5){
@@ -164,6 +184,36 @@ export function pairedRefill(books:readonly (DepthBook & {time?:number})[],
 
 /** Independent ORB snapshot research. A repeated last-trade value in a quote
  * is not a print. Collapse same-ms observations to the last received state. */
+type RangeMinute={time:number;high:number;low:number;close:number};
+function openingRange(minutes:RangeMinute[]){
+ const high=(rows:RangeMinute[])=>Math.max(...rows.map(b=>b.high)),low=(rows:RangeMinute[])=>Math.min(...rows.map(b=>b.low));
+ const upper=high(minutes.slice(0,15)),lower=low(minutes.slice(0,15)),bars:ClosedRangeBar[]=[];
+ const ns=(s:number)=>String(BigInt(s)*1000000000n);
+ for(let j=15;j+5<=minutes.length;j+=5){
+   const run=minutes.slice(j,j+5),end=ns(run[0].time+300);
+   bars.push({start:ns(run[0].time),at:end,available:end,high:high(run),low:low(run),close:run[4].close,upper,lower});
+ }
+ return {upper,lower,bars,high,low};
+}
+
+// Only completed bars through this book. A sampled future is never an option chain.
+export function sampledRange(rows:readonly number[][],opening:number,receipt:number){
+ if(!Number.isSafeInteger(opening)||opening<=0||opening%60000||!Number.isSafeInteger(receipt)||receipt<opening)return null;
+ const count=Math.floor((receipt-opening)/60000);
+ if(count<15||count>1440)return null;
+ const minutes:RangeMinute[]=[];
+ for(const [time,open,high,low,close] of rows){
+   if(time<opening||time+60000>receipt)continue;
+   if(time!==opening+minutes.length*60000||![open,high,low,close].every(n=>Number.isFinite(n)&&n>0)||
+     high<Math.max(open,close)||low>Math.min(open,close))return null;
+   minutes.push({time:time/1000,high,low,close});
+ }
+ if(minutes.length!==count)return null;
+ const {upper,lower,bars}=openingRange(minutes);
+ const last=bars.at(-1),context=rangeSequence(bars.slice(-3)).at(-1);
+ return {upper,lower,mid:(upper+lower)/2,last,context,bars};
+}
+
 export function orbWindow(text:string){
  type Level={price:number;quantity:number;orders:number};
  type Tick={received_at_ms:number;time:number;volume:number;price:number;bids:Level[];asks:Level[]};
@@ -197,7 +247,13 @@ export function orbWindow(text:string){
       !Number.isFinite(t.price)||t.price<=0||!Number.isSafeInteger(t.volume)||t.volume<0)throw Error('Invalid observation');
    const book={time,bids:ladder(t.bids),asks:ladder(t.asks)};
    last=time;
-   try{depthStats(book,10);}
+   // Validate every observation, including intermediate rows sharing a receipt.
+   // Weighting and band statistics are only consumed for the retained book.
+   try{
+     if(book.bids[0][0]>=book.asks[0][0]||
+        book.bids.some(([p],j)=>j>0&&p>=book.bids[j-1][0])||
+        book.asks.some(([p],j)=>j>0&&p<=book.asks[j-1][0]))throw Error('Invalid ladder');
+   }
    catch{rejected.add(time);invalid++;states.delete(time);continue;}
    if(!rejected.has(time))states.set(time,book);
  }
@@ -222,13 +278,7 @@ export function orbWindow(text:string){
      throw Error('Incomplete or invalid minute history');
  }
  if(minutes.length<15)throw Error('Opening minutes unavailable');
- const high=(rows:Bar[])=>Math.max(...rows.map(b=>b.high)),low=(rows:Bar[])=>Math.min(...rows.map(b=>b.low));
- const upper=high(minutes.slice(0,15)),lower=low(minutes.slice(0,15)),bars:ClosedRangeBar[]=[];
- const ns=(s:number)=>String(BigInt(s)*1000000000n);
- for(let j=15;j+5<=minutes.length;j+=5){
-   const run=minutes.slice(j,j+5),end=ns(run[0].time+300);
-   bars.push({start:ns(run[0].time),at:end,available:end,high:high(run),low:low(run),close:run[4].close,upper,lower});
- }
+ const {upper,lower,bars,high,low}=openingRange(minutes);
  const visible=(book:DepthBook)=>{
    const bidQuantity=book.bids.reduce((sum,row)=>sum+row[1],0),askQuantity=book.asks.reduce((sum,row)=>sum+row[1],0);
    return {bidQuantity,askQuantity,imbalance:bidQuantity+askQuantity?100*(bidQuantity-askQuantity)/(bidQuantity+askQuantity):null};
@@ -430,4 +480,56 @@ export function linkedBookReady(cursor:{stamp:string;epoch?:string;uniqueReceipt
      Math.abs(native[i][0]-p)>active.tick*1e-6||native[i][1]!==q))throw Error('Synchronized levels disagree with chart');
  }
  return true;
+}
+
+import {classifiedTape,reconcileCharges,type SourceAudit} from '../../backend/gex-paper.ts';
+
+// A file can support offline reconciliation. It cannot attest to its own origin or open live gates.
+type McxProof={
+ schema:string;inputHash:string;futureKey:string;expiry:string;asOf:string;
+ tape?:{source:string;classification:string;tick:number;start:string;through:string;bookUnit:string;tradeUnit:string;
+   books:(DepthBook&{time:number})[];trades:Parameters<typeof classifiedTape>[0]};
+ cost?:{id:string;unitSource:string;unit:string;contractSize:number;quotationSize:number;
+   lots:number;entry:number;exit:number;audit:SourceAudit};
+};
+export function mcxEvidence(value:unknown,context:{hash:string;key:string;expiry:string;at:number;ids:string[]}){
+ const p=value as McxProof,at=String(BigInt(context.at)*1000000n);
+ if(!p||p.schema!=='mcx-paper-v1'||!/^([a-f0-9]{64})$/.test(context.hash)||p.inputHash!==context.hash||
+    p.futureKey!==context.key||p.expiry!==context.expiry||p.asOf!==at||(!p.tape&&!p.cost))throw Error('MCX evidence binding mismatch');
+ const flow=(()=>{
+   const t=p.tape;if(!t)return null;
+   if(t.classification!=='venue-side'||!['contracts','units'].includes(t.bookUnit)||t.bookUnit!==t.tradeUnit||!t.source.trim()||t.through!==at||!/^\d{1,19}$/.test(t.start)||
+     !Array.isArray(t.trades)||!t.trades.length||!Array.isArray(t.books)||t.books.length<3||
+     BigInt(t.books[0].time)*1000000n!==BigInt(t.start)||t.books.at(-1)?.time!==context.at)throw Error('Incomplete classified window');
+   let prev=t.books[0].time-1;
+   for(const b of t.books){
+     if(!Number.isSafeInteger(b.time)||b.time<=prev||b.time-prev>3000||!(b.bids[0][0]<b.asks[0][0]))throw Error('Book gap or crossing');
+     for(const [price,q] of [b.bids[0],b.asks[0]])if(!Number.isFinite(price)||price<=0||Math.abs(price/t.tick-Math.round(price/t.tick))>1e-6||
+       !Number.isSafeInteger(q)||q<1)throw Error('Invalid book touch');
+     prev=b.time;
+   }
+   const tape=classifiedTape(t.trades,p.futureKey,BigInt(t.start),BigInt(at),t.tick);
+   const seen=new Set<string>();
+   let bookIndex=0;
+   const prints=t.trades.flatMap(r=>{
+     if(seen.has(r.id))return [];
+     seen.add(r.id);
+     const time=Number(BigInt(r.exchange)/1000000n);
+     // A late print cannot confirm depletion at an earlier snapshot.
+     while(bookIndex<t.books.length&&t.books[bookIndex].time<=time)bookIndex++;
+     const next=t.books[bookIndex];
+     if(!next||BigInt(r.received)>BigInt(next.time)*1000000n)return [];
+     return [{time,price:r.price,qty:r.qty,side:r.side,estimated:false}];
+   });
+   return {source:t.source,delta:tape.delta,count:tape.count,refill:pairedRefill(t.books,prints)};
+ })();
+ const cost=(()=>{
+   const c=p.cost;if(!c)return null;
+   const multiplier=c.contractSize/c.quotationSize;
+   if(!context.ids.includes(c.id)||!c.unitSource.trim()||!c.unit.trim()||c.lots!==1||c.audit.kind!=='contract-note'||
+     ![c.contractSize,c.quotationSize,multiplier].every(v=>Number.isSafeInteger(v)&&v>0))throw Error('Unverified one-lot contract units');
+   const charges=reconcileCharges(c.audit,c.entry,c.exit);
+   return {id:c.id,source:c.unitSource,broker:c.audit.broker,multiplier,roundTrip:charges.total/100};
+ })();
+ return {flow,cost};
 }

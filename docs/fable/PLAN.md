@@ -1,5 +1,177 @@
 # OPTIONS integration plan
 
+## Read-only GOLD tab qualification
+
+Verify 18108 GOLD inside the 63863 wrapper using the existing chart stream and chain only. Reconcile dated contract identity, consecutive counter differences, quoted pairs, covered OI and completed chart candles. Preserve separate clocks and do not infer depth from option prices. Keep any partial-universe score explicitly experimental and outside paper decisions.
+
+### Results · 30 December 2026 IST
+
+- The MCX adapter lacked interval inputs. Use consecutive validated matching series with lot one and separate ATM midpoint IVs for skew. Do not carry baselines over failure, session changes or resets. Withhold scores on changed volume outside common fits. Keep the research calculation separate from trade guidance. Require completed minutes only through the last completed five-minute boundary.
+- Passed the India build, type checks, 79 GEX tests, isolated NSE and captured GOLD browser runs before publication. Both local chart copies served index-Co5o5iTY.js. No restarts.
+- Live read-only check from 63863 One Chart into 18108. GOLD MCX_COMM 559933 future 2027-02-05, expiries 2026-12-31 and 2027-01-29. Three chain responses with 450 legs each per expiry, 56 futures books, 1,272 candle records and zero browser page errors. These are sampled observations on separate clocks.
+- Front receipts at 15:17:01, 15:17:31 and 15:18:02. Warmup, then CE +131 and PE +400 with 44 increments blocked because the prior 125,000 pair implied a minimum 123,518 against a fitted 123,517.25. Next interval CE +147 PE +278, 55 common pairs, 99.95% minimum fitted OI. Python independent five-factor replication yielded 43.04067169224. No new volume in the second expiry for the last interval.
+- At 15:18:09 the futures microprice was 123,497. Option prices came from a chain receipt 7.08 seconds earlier. Validated IDs and quotes only. No CE/PE queue sizes or per-leg timestamp evidence. ORB 123,320–123,708, midpoint 123,514. All 72 post-range rows agreed with the archived candles across three checks.
+- Cumulative counters assumed. Listed lot one removes a numerical distinction between contracts and units for this sample. Cash conversion, non-unit lot feeds, continuous availability and trade direction remain unverified. No inferred fills.
+- Evidence under C:/Users/sakth/Documents/Codex/2026-12-27/re/work/p0f8 includes gold-proof.py and gold-proof.log, gold-after-*.png, gold-study-assets.json, gold-study-<port>-backup.html, gold-tab-before.zip and gold-tab-recovery.patch.
+
+## Link Momentum, Depth sync and ORB study to the active chart
+
+Published locally after approval · index-CO5aTb2u.js · 18108 and 63863. The wrapper checks the sender and origin and requests only named views. No parent book or score is injected into the child. Replay and chart sources stay separate. The chart uses current, matching depth groups and marks insufficient ladder reach. Completed provider bars remain usable during a quiet tape. Confirmed execution and paper guidance remain blocked without evidence.
+
+Type checks, the India build and 79 GEX tests passed. Isolated Chromium exercised the served assets on both ports. The shared synthetic history produced 49.62, 49.24 and 50.12 for the three expiries. Matched depth had 2 ms skew. Disconnect cleared the study. Captured SILVER and CRUDEOIL chains were paired with simulated depth and candles. Incomplete volume evidence withheld MCX scores. CRUDEOIL withheld GEX below the existing 80% threshold. No fresh broker data or real orders were used. See 2026-12-27/re/work/p0f8/linked-host-*.log, linked-tabs-assets.json, linked-tabs-before.zip and linked-tabs-recovery.patch. Both previous HTML entry files have separate backups.
+
+Keep 18108 in charge of its selected instrument, expiry and clock. Send only view commands from the 63863 wrapper. Keep Replay chart studies on verified report time. Compare momentum per expiry, identify partial books, preserve stale-data blocks and test the embedded application before publishing either local asset set.
+
+## Four-market relay check and decimal option quotes
+
+30 December 2026 · Read-only relay directory and expiry checks left GOLD selected. SILVER returned 528 option legs and CRUDEOIL 408. At CRUDEOIL strike 7,450 the parity endpoint of 193 was rejected after subtraction lost floating-point precision. The paired MCX calculation now permits rounding error capped at one millionth of the smaller quote tick. Both legs must still reprice inside the original spreads. A one-tick mismatch remains rejected. The pre-fix test fitted 3 of 4 pairs. The fix fitted all 4.
+
+The independent Black-76 check and isolated chart using saved chains and simulated depth agree on SILVER at 97.73% fitted OI, normalized net 3,099,835.07 and Zero Gamma 142,349.83. CRUDEOIL improved from 76 to 77 fitted pairs (85,857 of 127,581 OI, 67.30%). Suppression below 80% passed. The independent diagnostic fit for CRUDEOIL does not qualify as a publishable signal. Neither check verifies continuous synchronized live depth.
+
+The relay listed 2,865 NSE equity entries and three RELIANCE expiries. The NSE chain path archives data and was excluded. The directory lacked BSE_EQ and IDX_I and the chart host returned 404 for the trusted publication route. NSE and BSE equity and index simulations passed in the embedded chart, each with 150 legs, 25 strikes across three expiries and stale-data suppression. Live checks still need safe, matching read-only publications. Type checks and all 76 GEX tests passed. The generic Vite build could not start the Indian replay. The isolated build using VITE_DHAN=1 passed all six browser cases. No publication, subscriptions or restarts. Evidence in 2026-12-27/re/work/p0f8 includes four-markets.log, four-math.log, four-engine-fixed.log, four-regress.log, india-*.log, four-before.zip and four-change.patch.
+
+## Shared chart analytics and read-only GOLD check
+
+30 December 2026 · The shared deployment on 18108 and the 63863 One Chart uses index-B3QXmqzo.js. The other replay tabs retain their own data. The Analytics button shows the native strip. Dashboard observations follow the exchange, security, session, expiry, valuation, epoch and quote deadline. A last trade is unnecessary for visible resting depth. The app withholds unsupported flow and trade guidance. Partial bands report only visible totals. The timeframe selector follows the main toolbar or a manual interval. The options window covers observed samples over 15, 30 or 60 minutes, including when grouping by a longer timeframe. IV drift is measured from the first observation in the selected window. Missing inputs remain unavailable.
+
+A standalone pinned publication may carry a later positive ordinal. Multi-line archives still require strict numbering. Type checks, 98 targeted tests and synthetic NSE/BSE and MCX browser tests passed. Live NSE/BSE remains blocked because the chart host has no trusted cash publication at /api/v3/gex/publication. No automatic fallback to synthetic values.
+
+The previous 18108 process timed out and held 25.7 GB private memory. The local deployment launcher work/p0f8/orbdesk-switch.py now uses one outstanding snapshot, a separate browser worker renewed after 180 observations and explicit processing acknowledgement. This host configuration lives outside the Git checkout. Switching back to plain orb20.py would bypass the worker. The original allocation source is unproven. The first live check failed. The backup captured 1,155 candles, one archive and 1,200 historical books. The new live window started under a fresh epoch. The active process resumed from the backup after a Windows socket timeout during port handover.
+
+The repeat read-only GOLD check received 73 sampled books and three chain responses with two expiries and 225 strikes each. An independent calculation matched all three displayed front-expiry net and gross exposures, walls, Zero Gamma, Max Pain and straddle EM. Values are normalized per reported OI. Per-leg timestamps, cash conversion, aggressor evidence, order execution and continuous market availability remain unverified. A final layout-only change kept the normal candle panel compact when the last trade is stale. The served embedded view passed using mock book-only inputs. See work/p0f8/pulse-retest-chain.log, pulse-independent.log, pulse-rotation.log, panehot-assets.json, centre-panehot-host.log and pulse-changes.patch in the 2026-12-27/re workspace.
+
+## Shared One Chart recovery
+
+Keep one copy of the chart on 18108 for both links. Verify expiry switching, reload, disconnect and identity boundaries. Persist only time-bounded historical observations, never a live status or a decision. Reuse the existing session publication and pricing engines for compatible Indian chains. Verify chart interaction and unit boundaries with isolated feeds.
+
+30 December 2026 · Published index-By2XEQKu.js to 18108 and 63863 after isolated tests. All 50 assets matched on each host. Keep the original backup indexes with the asset manifest in work/p0f8. The embedded chart continues to use 18108. No process restart or feed change.
+
+- History now follows each eligible expiry across selection and reload. IndexedDB keeps recent model inputs by market, contract and session. Restore requires fresh matching data. A missing observation stays unavailable. A disconnected chart holds until recovery. The Zero Curve has its own hover region and numerical noise no longer adds direction arrows.
+- Build, all four TypeScript configurations and 98 targeted tests passed. The served browser test with simulated chain and stream retained all three historical values through an expiry round trip, reload and disconnect. The browser reported no errors. See centre-recoverhost.log and recovergex-assets.json in work/p0f8.
+- NSE and BSE cash fixtures passed using a simulated session publication. The host on 18108 returned 404 for GET /api/v3/gex/publication. A trusted matching session with spotKey and X-GEX-SHA256 is required. Do not substitute synthetic replay. GOLD depth was fresh at two readings, with one intervening chart HTTP timeout. Continuous live GEX remains unverified.
+
+## GEX history across chart views (previous release)
+
+30 December 2026 · Both local hosts serve index-yyVwKa_V.js. One chart on 63863 embeds the 18108 application directly. Keep further updates scoped to this shared view. Historical points use the last eligible sample at or before the target, within the provider deadline and less than one minute old. Tooltip rates use elapsed minutes. The 15-minute model decomposition applies price, time, IV and OI in that order. Reported MCX OI retains its own scale. This release kept history only in memory, superseded by the recovery change above.
+
+Verification in 2026-12-27/re/work/p0f8 includes marker-tests.log (97 passed), marker-type.code, marker-build.code, centre-markerfinal.log (isolated replay), centre-nativehost.log (served One chart with simulated GOLD, missing archive guard and 15/30/60-minute history), markers-crosscheck.py (148 replay strike rows and four modeled GOLD points), markers-assets.json and both markers-PORT-old.html backups. Real broker data and universal instrument coverage remain unverified. No recorder or service restart.
+
+Reuse the Edge painter and original pricing functions. Check 15/30/60 minute strike history independently of visible range, enforce comparable contracts and clocks, and verify labels, units and marker inspection on replay and simulated ORB before either local asset update.
+
+## Approved amendment · 30 December 2026 IST · implemented locally
+
+The revised request supersedes the centre-only proposal below. On raw replay at 127.0.0.1 port 63863 replace both displayed plots with the original port 18108 ORB application. Preserve research tabs, premium tape and depth, eight paper checks and historical controls. Keep the raw replay process as their data source. The ORB chart owns its independent instrument, clock, theme and tools. Its host allows only the 63863 loopback origin to frame GET /?feed=orb as an iframe. No cross-origin data bridge or shared signals. Use Full chart for the wide toolbar.
+
+The compact redraw was discarded. A separate page would lose the combined workspace. Embedding the complete original app preserves its own controls and settings. Keep the frame mounted through replay refreshes. At market close with no matching archived depth, use validated completed provider minutes for the native chart. Never substitute depth from another instrument. Gate verification and gaps are recorded in FINISHED-AND-REMAINING.md.
+
+### Approved follow-up · isolate ORB and replay
+
+Keep the full independent ORB screen on One chart. A label alone leaves unrelated signals beside the ORB chart, and copying replay levels onto GOLD would mix instruments. Provide a dedicated replay selection within the same workspace, route board picks there, and reuse the existing synchronized Edge chart. Restore map layers, avoid unsupported replay host probes and share the validated paper request. Verify using the pinned replay, incorrect prices, missing evidence, manual overrides and isolated browser checks before switching only the 63863 assets.
+
+### Local acceptance · 63863 only
+
+The backed-up index was replaced after isolated checks. The served entry is index-YrWnjadJ.js. All 49 build assets matched over loopback. One chart now isolates the full 18108 frame. Replay chart owns premium depth, the guide and the matching synthetic underlying. Board picks set the replay expiry and strike and suppress unrelated depth. The Edge Map renders grouped extra levels. The replay host skips the unsupported health probe. Paper Plan defaults to the guide's validated comparison request and offers manual overrides. The guide and default T1 both showed 4.81 with ₹15 estimated friction at the pinned 10:20 replay time. The additional T2 scenario is separate.
+
+All four TypeScript projects passed, along with 94 GEX tests. The isolated and served Chromium runs exercised all original tabs and Replay chart. The browser used synthetic replay with simulated ORB data, including one retained frame through tab changes. No live data qualification. Evidence in 2026-12-27/re/work/p0f8 includes centre-isofinal.log, centre-servedfix.log, tabs-servedfix-*.png, tabs-before.zip, tabs-source.patch, tabs-previous-index.html and tabs-new-hashes.json. The previous index and existing hashed assets remain available for rollback.
+
+### Replay tab verification before the fixes
+
+The 63863 synthetic publication with SHA-256 6b82211de97646d09da5eeef44a76d2f7f1d0e374c42080949f5be0e2a03974c opened all 13 tabs in isolated Chromium. The loopback-enabled run passed 94 GEX tests. Independent checks covered 73 snapshots, the 150 displayed contracts and 75 populated board cells in each of four modes. At 10:20 IST the paper guide used a 5-minute midpoint stop scenario with ₹15 costs. The manual planner used a 15-minute opposite-edge scenario with zero default costs. Neither represents a fill.
+
+Open findings include Map ignoring ORB and Max pain overlays, a board selection returning to independent ORB instead of displaying the selected replay strike, and two HTTP 404 responses to the host health probe. The selection is visible in Profiles. Expected move and confirmed premium absorption lack evidence at this cursor. No live qualification. Local evidence under 2026-12-27/re/work/p0f8 includes centre-tabs.json, centre-controls.json, centre-feature.json, centre-matrix.json, tab-tests-local.log and tab-math.py with tab-math.log.
+
+## One Chart centre replacement proposal
+
+**Status — design proposal only.** The requested area is the upper middle of One chart in the linked replay screenshot. The user confirmed the native white chart style from port 18108 for the underlying with GEX overlays. Keep the original option premium chart below. This plan authorizes no application update or restart.
+
+### Purpose and boundaries
+
+Read the underlying move, locate the next strike and see how exposure changed at that time. Keep the selected option's tape and ladder on the left, its premium heatmap below and the paper checks on the right. The centre owns the underlying price scale. The lower pane owns the CE or PE premium scale. Link time and identity only. Keep existing tabs, minimize buttons, replay controls, indicators, drawings, depth, order book, flow and journal intact.
+
+### Recommended layout
+
+```text
+Existing One chart tabs and replay controls
++----------------+-------------------------------------------+-----------------+
+| Premium tape   | Underlying / IST   5m   Session   Layers  | Decision guide  |
+| Premium depth  | Expiry   All strikes   Net   Fit   View   | Eight checks    |
+|                | Candles + GEX history | Profile | Curve   | Risk and reason |
+| DepthLens      | Shared time cursor    | aligned to price  | Invalidation    |
+|                | Existing options history and data status   |                 |
++----------------+-------------------------------------------+-----------------+
+Existing option premium heatmap, drawings, indicators and independent price axis
+```
+
+At the supplied 1215 × 686 viewport the centre is roughly 725 × 338 CSS pixels. Target two compact rows, a plot of at least 220 px and a single status line. Put lower-priority switches inside Layers. Keep the history strip reachable below the plot. Use the measured centre size after either side collapses. At wide widths expose layer shortcuts. At narrow widths allow one exposure rail at a time and a keyboard-accessible switch. Below 1101 px follow the existing dock reflow. Offer centre-only expansion and Escape to restore the previous geometry and focus. Avoid page-wide scrolling and clipped controls.
+
+Use a light plotting surface, thin grid, dark numeric labels, red call wall, green put wall, amber dashed zero gamma and cyan ORB. Label every line and separate collisions. Distinguish GEX history from observed order-book liquidity in the legend. Default to readable candles with an adjustable exposure tint. Keep the profile, zero curve and candles on a single underlying price transform. Supply hover values via keyboard as well as pointer.
+
+### Choice of implementation
+
+| Approach | Advantage | Cost |
+| --- | --- | --- |
+| Keep the current HeatSession | No migration risk | The present plot and control layout remain |
+| Restyle the existing combined view | Lowest implementation cost | Native pan, zoom and price-aligned overlays still need verification |
+| **Reuse native chart drawing inside the existing centre** | Preserves the workspace and uses its existing clock | Requires isolated chart state and a rendering adapter |
+
+Use the confirmed native drawing approach. Compare it with Classic under the same replay cursor and require alignment and interaction tests before changing the default. Avoid an iframe, another broker connection, a second calculation engine or copying the entire app. Keep the original combined renderer under **View → Classic**.
+
+### Source map and data contract
+
+- [gex-cockpit.ts](../../src/app/gex-cockpit.ts) builds the desk around line 522 and mounts the plot around lines 748–780. Branch only for the combined view. Replace the plot mount and reorganize its controls. Keep the parent, both asides, options history, cursor checks and other tabs. Preserve setModel and destroy semantics, including cancellation of a late async mount.
+- [gex-edge.ts](../../src/app/gex-edge.ts) and [scripts/gex-edge.mts](../../scripts/gex-edge.mts) currently route combined and Session heat to HeatSession. Keep the original components for Classic and research tabs. Reuse the selected snapshot history, curve and marks. The current model groups spot samples into minute bars. Preserve that provenance. Do not promote sampled OHLC to provider candles or treat a constant display coverage field as measured quality.
+- [gex-native.ts](../../src/app/gex-native.ts) has a module-level current model, global redraw events and a host-specific MCX loader. Separate model-driven painting from the loader. Pass an explicit per-view model and chart bounds into the reusable drawing functions. Preserve the existing white screen's entry points. Loading the centre must not request /orb-mcx or open another socket.
+- [heat-pane.ts](../../src/app/panes/heat-pane.ts) and [candle-paint.ts](../../src/app/candle-paint.ts) provide native coordinate and candle drawing patterns. Reuse compatible drawing primitives, share the y transform with strike bars and keep premium book state independent. Recalculate bounds on resize, zoom and pixel-ratio changes.
+- [gex-cockpit-model.ts](../../src/app/gex-cockpit-model.ts) and [dhan-source.ts](../../src/app/dhan-source.ts) retain cursor authority. The original Edge hit test assumes fixed margins. Use the new plot's actual coordinate bounds for inverse time lookup. A click on the strike rail selects a strike. A click on the curve inspects a hypothetical price. Neither seeks replay.
+- [gex-edge.css](../../src/app/gex-edge.css) scopes layout and theme changes to the combined centre. Preserve the current side-width preferences. Leave [gex-session.ts](../../backend/gex-session.ts), [gex.ts](../../backend/gex.ts) and [gex-mcx.ts](../../backend/gex-mcx.ts) authoritative for instrument resolution and quantitative outputs.
+
+### Trading screen behaviour
+
+1. Resolve the underlying from the linked contract and dated master. Display the basis as spot, index or identified future. Keep MCX futures distinct from spot. Reject unlinked symbols, expiries or epochs. Never feed option premium prices into the underlying axis.
+2. Use the verified replay cursor. Read the latest eligible observation at or before that time. Hover previews a timestamp without changing paper decisions. Click to seek, pause to freeze and Latest to resume. Independent research stays clearly labelled. No future data on backward seeks.
+3. Preserve 1/3/5/15/30/60-minute candles, 30/60-minute and session ranges, expiry and strike selection, Fit day and All strikes. Preserve Net, Call, Put, Unsigned, OI and existing exploratory volume semantics. Label OI-only versus experimental series. In unsigned mode suppress signed interpretations and flip signals.
+4. Offer individual toggles for exposure history, walls, zero gamma, zero curve, ORB, expected move and max pain. Show all valid crossings in details, nearest on the plot, and no crossing when appropriate. Keep expiry-specific pain separate. Include 15/30/60-minute profile markers only for eligible historical observations. Never invent missing candles, quote pairs, volume or history.
+5. Show source, timestamp, age, coverage, units and sign assumption. If evidence is stale, missing or mismatched, respect the existing block and hold rules. Clear the prior model on identity changes. Keep synthetic examples clearly identified and preserve every paper gate. No order controls.
+
+### Delivery and acceptance after approval
+
+| Stage | Deliverable | Pass condition |
+| --- | --- | --- |
+| 1. Baseline | Capture Classic, the white reference and proposed centre at the same size | Compare layout separately from prices. Use identical linked fixtures for numerical comparisons. Record existing controls and cursor behaviour. |
+| 2. Isolation | Add an opt-in Native / Classic switch for One chart only | Switching retains time, selected strike, expiry and side widths. One renderer remains mounted. No extra feed traffic. |
+| 3. Plot | Add candles, overlays, profile, curve, legends and controls | Price-to-strike alignment within one CSS pixel through pan, zoom, resize and rail collapse. Compare raw values to the same backend snapshot before display rounding. |
+| 4. Link | Connect selection, replay and evidence states | Verify expiry-board selection, paused and backward seeks, repeated timestamps, missing data, rollover and invalid joins. No future values, stale paper setups or premium-axis contamination. |
+| 5. Regression | Run the existing typechecks and focused GEX suites, then exercise the original app in an isolated browser | Test 1215 × 686 and 1536 × 686, narrow layouts, two pixel ratios, keyboard controls and repeated view changes. Include 25+ strikes, three expiries, CE/PE, futures, sparse depth, no crossing and multiple crossings. Confirm no lost analytical events or growing listener counts. |
+| 6. Review | Present matched screenshots and numerical differences | Keep Classic available. Change the default only after review. A chart-host update or restart needs fresh approval. |
+
+If the native view fails, switch back to Classic using the same snapshot and cursor. Report the renderer error separately from data-quality failures. No reset of the market connection, storage or recorder is required.
+
+## GOLD continuity checks - 29 December 2026 IST
+
+Keep the original white chart and the passive reader. A larger timeout cannot correct torn ladders. Recover the anchored suffix, validate each receipt and quarantine ambiguous transitions. Only coherent terminal depth can survive a torn receipt. Mark a missing terminal book at the next valid boundary. Keep the chart window bounded to min(1200, floor(120000 / depth)) books. Reset on changed identity or epoch. Do not merge the old process window into the new session.
+
+A single tight spread could veto the chain. Use the largest simultaneous overlap of the paired quote intervals by strike, requiring a majority and at least three. Only unique agreement with the three tightest pairs breaks ties. Reprice both legs, retain all OI in the denominator and keep the two-sided 80% gate. For a failed fit, freeze the same selection for at most five minutes with HELD and block guidance. Ambiguous executions, forced exits and absent quotes stay unavailable. Verification and limits are recorded at the top of FINISHED-AND-REMAINING.md.
+
+## Indian white chart · liquidity verification and recovery
+
+Retain the upstream renderer and use the Indian source for sampled depth, classified evidence where available and separate estimates. Recover only attributable buffered observations. Keep gaps visible and do not use a price or OI change as proof of liquidation. Verify an OI stress overlay, absorption evidence, volume precision, native chart widths and replay in isolation before updating only port 18108. Preserve the recorder and subscriptions.
+
+### Verification update · 29 December 2026 IST
+
+The chart host checks the previous rolling tick suffix against the cursor displacement and validates each intervening depth snapshot before admitting a batch. A mismatch preserves the gap. Browser recovery accepts a contiguous, same-contract suffix only. Missing market identity no longer reserves a GEX column. The original absorption renderer now receives estimated held-touch observations and the Indian heatmap shows OI stress separately. Upstream reference is LiquidityMapperFast 04e38f6 (MIT). Evidence in the local work/p0f8 directory includes india-verified.log, india-verified-host.log, india-sim.log, india-actual.log, india-assets.json and india-old-index.html. Live GOLD had two gap flags within 81 books. No full continuity or forced-liquidation claim. At 23:26:26 IST the chart had 246 GOLD books and three gaps. Two MCX reads returned 200 but the paired-quote and OI coverage gate withheld GEX.
+
+## One chart side panels · 29 December 2026
+
+The premium tape and depth panel and decision guide each have a minimize button and a restore tab. The chart uses the freed width. Browser preferences persist independently. Synthetic linked replay in Chromium verified both sides, keyboard restore, switching views, unchanged cursor and eight unchanged paper checks at 1215 and 1536 px. This is a local build.
+
+## P0F · MCX paired quote verification · 29 December 2026 IST · PARTIAL
+
+Use separate paired and provider views inside the original MCX pane. Retain the provider fields and the quote-derived reference for comparison. Require crossing and spread checks, repeatable replay and isolated evidence. Read-only GOLD sampling and replay passed in an isolated build. Publication, exchange-time synchronization, genuine classified trade data, cost and fill provenance remain open. See GEX-OFFLINE.md for the data contract and FINISHED-AND-REMAINING.md for numerical evidence.
+
+## P0F · MCX matched chains · 29 December 2026 IST · PARTIAL
+
+Reuse the existing ORB bridge, MCX validator, Black-76 engine and Edge views. The prior generic option request failed for commodities. Keep reads manual and per-expiry until synchronized leg and OI timestamps, classified executions and verified costs are available. No second broker connection. Reject changed generation, instrument, stream, cursor regression, stale feed and incomplete identity. See GEX-OFFLINE.md and FINISHED-AND-REMAINING.md for acceptance boundaries. The isolated browser read succeeded. Subsequent presentation and stress guards were verified by replay of the same capture.
+
 ## P0F relay and paper evidence
 
 Maintain one dated Session for each selected underlying, futures contract and calendar. Use separate packet and report counters. Validate projections against the received book before joining them. A recovery must clear all partial sides and stale prices. Use an independently dated capture for historical qualification. The offline linked-chart check uses the existing synthetic column transport and Dhan relay parser, with a separate local evidence input. Require an exact premium receipt, unique timestamp, matching epoch and matching displayed rows before admitting paper decisions. Check paired execution quotes against the modeled discounted spot and strike. The reference live host remains disabled. A real relay contract, authenticated provider capabilities, source attestations and a separate activation approval are open gates.
@@ -179,3 +351,50 @@ See GEX-P0F-Continuation.md and GEX-P0F-Continuation.zip for exact boundaries, b
 PASS in the original linked chart with synthetic data. PARTIAL for provider integration. The classifier name, source status, broker reference, contract, quantity, individual charge lines and total are visible under Eight paper checks when matched. Slippage is a separate estimate. No approved real classified tape or broker charge note was supplied. No live activation.
 
 The offline India Vite build and typecheck passed. 82 GEX tests passed. Linked CE and PE simulations each exercised all eight checks, including rejection cases. Independent repricing and microprice checks passed. The synthetic MCX board used three expiries on one future, 25 strikes each. The relay host renewed the selected catalog revision and retired a stale socket in simulation. This does not verify provider entitlement, production renewal, fills or real results.
+
+## Controlled ORB market-data check · 29 December 2026 IST · PARTIAL
+
+Read-only snapshots from the user's existing ORB market bridge reached the original India chart in isolated Chromium. Only the sampled MCX GOLD future 559933, expiry 2027-02-05, five levels, was verified. This supersedes the offline-only status for that path alone. No new broker session, subscription changes, recorder operations, orders, installs or deployment.
+
+- VERIFIED — Four accepted live snapshots in the final run. Independent bid/ask math agreed on spread, imbalance and microprice. The first 15 completed provider minutes gave 125022 to 125449. Three cursor jumps were marked as gaps. No continuous tape claim. Simulated disconnect in the isolated buffer held the guide. It recovered on the first accepted book. Five saved windows from an earlier sample matched in historical ONE-CHART.
+- FAILED — The local expiries action returned HTTP 400 (Select an available MCX future) even though directory search matched the current ID. The bridge report does not establish an exchange or broker rejection. No substitution of another expiry or security.
+- PENDING — Matching chain, CE/PE, basis, live GEX and Greeks, classified trades, absorption, fees, slippage, live premium risk, entitlement, rollover and provider reconnect. Decisions remained BLOCKED. Long-run memory, event completeness and physical GPU qualification remain open.
+- Build and typecheck passed. 84 GEX tests passed in the full local rerun. Python ORB tests passed at 5/20/200 levels with invalid inputs, duplicate handling, clock and reset checks. No production readiness claim.
+
+### White ORB map with optional exposure
+
+- The GEX button beside the candle interval toggles an in-place strip and two price-aligned columns. The original heatmap, book profile and separate research view remain available. Fit GEX adjusts only the vertical viewport. Recenter restores candle framing.
+- The MCX futures path uses the existing paired Black-76 engine. It checks future ID, symbol, segment, maturity, quote receipt and book times. Signed exposure assumes CE positive and PE negative. The zero curve stays signed in all profile modes. EM is the paired ATM quote midpoint sum to expiry. The last hour of observed strike profiles supplies optional historical markers. No backfill of unobserved intervals.
+- Offline browser check passed at 1215 × 686 and 1536 × 820 with a saved GOLD chain and simulated book. Two expiries, 225 strikes each, four exposure modes, strike choice, fit, disconnect and missing endpoint were checked. The GEX suite passed 87 tests. No continuous live, non-MCX or full hour qualification.
+- The approved chart asset update on 18108 was verified by HTML and JavaScript retrieval. Its older host lacks the read-only POST /orb-mcx handler present in the release source. Live publication remains pending. Keep the host and recorder unchanged.
+
+### Main white chart integration, approved 1C through 10C
+
+1. Validate the read-only relay independently using the existing MCX and normalization code. Isolate the chart from the recorder, subscriptions and account actions. Check paired quotes, freshness and mismatch handling before local activation.
+2. Keep existing Depth, Flow by, Tape and Order Book components intact. Add theme, heat blending, zoom, exposure detail, historical paths, premium comparisons and optional paper/research controls to the native map.
+3. Check the compiled application with saved and simulated inputs, then verify the local chart under observed conditions. Keep missing order flow, costs, risk and historical evidence blocked.
+
+#### White chart live check · 29 December 2026 IST
+
+- Supersedes the older missing-handler note above. Local chart 18108 uses backend/orb20.py in map-only mode and ../LiquidityMapperFast/dist-book. The existing local ORB bridge supplies sampled futures data and the read-only /orb-mcx option map. The handover kept an already published archive listing in memory. A new map-only process skips archive discovery. Restart requires separate approval.
+- src/app/dhan-source.ts provides the book clock. src/app/gex-native.ts reuses the paired MCX calculations and existing research views. src/app/panes/heat-pane.ts anchors the profile, curve and levels to the original price scale. A transient hold hides the map until book identity and freshness match again. Disconnect or clock changes invalidate the prior context.
+- Original Depth, Flow by, Tape and Order Book remain in place. Compiled browser controls checked at 1215 × 686 and 1536 × 820 with saved and simulated data, including stale recovery, disconnect and unavailable route. Type checks, build, ORB normalization and 87 GEX tests passed.
+- Evidence under 2026-12-27/re/work/p0f8 includes recover-live.log, recover-live-1.png, recover-live-guide.png, recover-check.mts, main-independent.py and recover-assets.json. Served index SHA-256 e76bb8c26fb1cde0c09c3dfa096b3f5cfbf7b4599eaaf53a104e735c36bb1c4c. Recovery patch recover-hardening.patch includes prior pending changes against HEAD.
+
+#### White chart continuity · 29 December 2026
+
+The saved two-expiry fixture reproduced empty expiry and strike fields on a stale trade. Preserve the last matched snapshot as visibly held history during temporary feed interruptions. Stage a newer chain until the same contract book catches up. Block guidance while held, suppress duplicate heartbeats and clear on identity or stream loss. Check cold start, delayed receipts, refresh failure, recovery, controls and live read-only samples. Raising freshness limits would mask missing data.
+
+- Supersedes the previous transient hold behavior. The native exposure view now keeps a bounded historical picture with an amber receipt time for up to five minutes after a matched publication. The decision view blocks while held. The live book threshold remains 15 seconds and chain receipts remain limited to 60 seconds. The pending slot admits a newer chain only after the book reaches its timestamp. The host and original panel implementations were unchanged.
+- Reproduced empty expiry and strike on the old build. Compiled browser regression covered changed OI ahead of the book, identical heartbeat, stale recovery, HTTP 429 retry, expiry switch with strike preservation, disconnect and missing endpoint. The India build, four strict TypeScript projects and all 87 GEX tests passed including isolated loopback. The 18108 browser session showed a real hold and recovery between two publications. Three UI readings matched the shared engine. Python rechecked the four expiry snapshots using the fitted IVs, including net, gross, reported crossings, walls and Max Pain.
+- Evidence in 2026-12-27/re/work/p0f8 uses the continuous- prefix for browser and live logs, screenshots, fixture harnesses, hashes, old HTML and the recovery patch including pending source changes. Served index SHA-256 0faa67d66fd4e310f747c4efb02dbdba525a2af4cd4ec34fde91c1ef6ac58038.
+
+#### ORB quote and trade clock isolation · 29 December 2026
+
+At 21:26:20 the connected GOLD snapshot had a 1.78 s old book but a 16.02 s old trade. The trade gate stopped the depth chart. Keep the receipt deadline, independently gate trades and require positive evidence of fresh matching depth before serving a quote-only update. Test stale trades, actual transport loss, replay and recovery before the approved chart-only restart. No change to subscriptions or upstream services.
+
+The live cross-check reproduced HTTP 429 from the local single-reader lock with overlapping chart requests. Share a bounded read for matching selection and epoch. Refuse unrelated, expired and failed results. Exercise concurrent readers, cancellation, recovery and identity changes before applying a chart-host update.
+
+- Verified the clock fix in the served white chart, index SHA-256 2f139a713e920a3ae5372dc9bbe5532ca5b006fa1a4eebeef707200b4e9c0c3f. Restart preserved 752 completed bars and one cached archive. Only port 18108 changed process. Backend and browser checks passed, including stale trade handling and 88 GEX tests. The 21:33 IST socket capture showed five consecutive quote-only frames before fresh trade recovery. The 21:36 IST two-update and expiry-switch test showed guidance blocked and matched the independent checks with the same fitted IVs.
+- Shared-read source supersedes the running single-reader lock only after activation. The isolated test reproduced two HTTP 429 responses and then verified all three callers share a single result. The ten-second cache is bounded to one matching identity and epoch. Keep stale quote, closed session, transport failure and reset guards.
+- Evidence in 2026-12-27/re/work/p0f8 includes snapshot-clocks.log, receipt-quote-stream.log, receipt-browser.log, receipt-live-1.png, final-clock-live.log, shared-python.log and receipt-hardening.patch. The patch includes previous pending work against HEAD. The earlier receipt-live browser helper failed its final wait under CSP. The final-clock rerun used visible text and passed.

@@ -97,7 +97,7 @@ export function tradedRows(answer: ProfileAnswer, step: number, p0: number, p1: 
       const middle = low + inst.step / 2, i = Math.floor(middle / step) - bin0;
       if (i < 0 || i >= n) return;
       buy[i]! += b; sell[i]! += s;
-      if (coinBuy && coinSell && middle > 0) { coinBuy[i]! += b / middle; coinSell[i]! += s / middle; }
+      if (coinBuy && coinSell && middle > 0) { coinBuy[i]! += inst.nativeAmounts?.[r]?.[0] ?? b / middle; coinSell[i]! += inst.nativeAmounts?.[r]?.[1] ?? s / middle; }
       const c = inst.counts?.[r];
       if (c && buyN && sellN) { buyN[i]! += c[0]; sellN[i]! += c[1]; }
     });

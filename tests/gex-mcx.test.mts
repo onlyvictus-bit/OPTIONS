@@ -87,3 +87,145 @@ test('dated directory keeps incomplete pairs visible and refuses stale, mixed or
  }
  await assert.rejects(contractDirectory(payload([ce]).replace('TEST','TAMPER')),/hash/);
 });
+
+import {chartSample,chartBuckets,exposureWidth, liquidityOpacity, nativeSnapshot, strikeValues, stageExposure} from '../src/app/gex-native.ts';
+import {orbCommodity,mcxInterval} from '../backend/gex-mcx.ts';
+test('verified MCX link, paired identity, quote time and normalized gamma fail closed',()=>{
+ const at=Date.parse('2026-12-29T12:00:00+05:30'),expiry='2026-12-31',future='2027-02-05';
+ const legs=['CALL','PUT'].map((side,i)=>({side,expiry,strike:100,security_id:String(i+1),tick_size:.05,lot_size:1}));
+ const contracts=legs.map(x=>({...x,open_interest:x.side==='CALL'?20:10,volume:8,implied_volatility:20,
+   contract_verified:true,top_bid_price:1,top_ask_price:1.1}));
+ const d={schema:'orb-mcx-v1',symbol:'TEST',id:'3',future,closeMinute:1435,at,matched:[expiry],series:[{at,received_at:at/1000,contracts:legs,
+   options:{symbol:'TEST',expiry,basis:'MCX_FUTURE',reference_id:'3',future_expiry:future,spot:100,contracts}}]};
+ const parse=()=>orbCommodity(JSON.stringify(d));
+ const row=parse().series[0];assert.equal(row.levels?.callWall,100);assert.equal(row.levels?.putWall,100);
+ assert.equal(row.levels?.flips.length,0);assert.equal(row.audit[0].iv,.2);assert.equal(row.audit[0].consistent,false);
+ assert.ok(Math.abs(row.levels!.net-black76(100,100,.2,(Date.parse(expiry+'T23:55:00+05:30')-at)/31536000000,'CE',0).gamma*100*100*.01*10)<1e-10);
+ for(const bad of [{reference_id:'4'},{future_expiry:expiry},{basis:'MCX_ROOT'},{contracts:contracts.slice(1)},{contracts:[contracts[0],contracts[0]]}]){
+   const x=structuredClone(d);Object.assign(x.series[0].options,bad);assert.throws(()=>orbCommodity(JSON.stringify(x)));
+ }
+ d.series[0].received_at+=2;assert.throws(parse);d.series[0].received_at-=2;
+ d.series[0].options.contracts[0].implied_volatility=0;assert.equal(parse().series[0].levels,null);
+ d.matched=[];assert.throws(parse);
+});
+
+test('decimal MCX spreads touching at one parity price fit both legs, a tick outside does not',()=>{
+ const at=Date.parse('2026-12-30T10:00:00+05:30'),expiry='2027-01-15',future='2027-01-19';
+ const rows=[[7300,262.3,262.5,224.4,224.6],[7350,238,238.2,250.1,250.3],
+   [7400,213.8,214.2,276.3,276.5],[7450,193,193.6,304.2,305.1]];
+ const quotes=rows.flatMap((r,i)=>['CALL','PUT'].map((side,j)=>({
+   strike:r[0]!,side,expiry,security_id:String(10+i*2+j),tick_size:.1,lot_size:1,
+   top_bid_price:r[1+j*2]!,top_ask_price:r[2+j*2]!,contract_verified:true,volume:1,open_interest:100})));
+ const data={schema:'orb-mcx-v1',symbol:'TEST',id:'3',future,closeMinute:1435,at,matched:[expiry],series:[{at,received_at:at/1000,contracts:quotes,
+   options:{symbol:'TEST',expiry,basis:'MCX_FUTURE',reference_id:'3',future_expiry:future,spot:7391,contracts:quotes}}]};
+ const parse=()=>orbCommodity(JSON.stringify(data),'paired').series[0]!;
+ const s=parse();
+ assert.equal(s.price,7337.9);
+ assert.equal(s.fitPairs,4);
+ assert.ok(s.levels&&s.coverage===1&&s.audit.every(x=>x.consistent));
+ quotes[6]!.top_bid_price=193.1;
+ const broken=parse();
+ assert.ok(!broken.levels&&broken.coverage<.8);
+});
+
+test('paired forward and IV isolate a stale header, inconsistent IV, broken pairs and locked quotes',()=>{
+ const at=Date.parse('2026-12-29T10:00:00+05:30'),expiry='2026-12-31',future='2027-02-05';
+ const legs=[98,100,102,104].flatMap((strike,i)=>['CALL','PUT'].map((side,j)=>({
+   strike,side,expiry,security_id:String(10+i*2+j),tick_size:.05,lot_size:1})));
+ const quotes=legs.map(x=>{
+   const mid=3+Math.max(0,(100-x.strike)*(x.side==='CALL'?1:-1));
+   return {...x,top_bid_price:mid-.05,top_ask_price:mid+.05,implied_volatility:180,contract_verified:true,volume:1,open_interest:x.strike===104?1:100};
+ });
+ const data={schema:'orb-mcx-v1',symbol:'TEST',id:'3',future,closeMinute:1435,at,matched:[expiry],series:[{at,received_at:at/1000,contracts:legs,
+   options:{symbol:'TEST',expiry,basis:'MCX_FUTURE',reference_id:'3',future_expiry:future,spot:97,contracts:quotes}}]};
+ const parse=()=>orbCommodity(JSON.stringify(data),'paired').series[0];
+ const s=parse();assert.equal(s.price,100);assert.equal(s.header,97);assert.ok(s.levels);
+ assert.ok(s.audit.every(x=>x.consistent&&x.reportedIV===1.8&&x.iv!==1.8));
+ assert.equal(s.audit[0].iv,s.audit[1].iv);
+ const book={symbol:'TEST',exchange_segment:'MCX_COMM',security_id:'3',expiry:future,at};
+ const snapshot=orbCommodity(JSON.stringify(data),'paired');
+ const laterChain={...s,at:s.at+30000,received:s.received+30000,audit:s.audit.map((leg,i)=>({...leg,volume:leg.volume+(i===0?4:i===1?2:0)}))};
+ const interval=mcxInterval(laterChain,s);
+ assert.equal(interval.calls,4);assert.equal(interval.puts,2);
+ assert.equal(interval.seconds,30);assert.ok(interval.score);
+ assert.equal(mcxInterval(laterChain,laterChain).score,null);
+ assert.equal(mcxInterval(laterChain).score,null);
+ assert.equal(mcxInterval({...laterChain,received:s.received},s).score,null);
+ assert.equal(mcxInterval({...laterChain,expiry:'2027-01-28'},s).score,null);
+ const revise=(changes:Partial<typeof laterChain.audit[number]>)=>({...laterChain,audit:laterChain.audit.map((x,i)=>i===0?{...x,...changes}:x)});
+ for(const invalid of [revise({volume:0}),revise({lot:2}),revise({key:'777'}),revise({greeks:null}),revise({tick:.1})])
+   assert.equal(mcxInterval(invalid,s).score,null);
+ const scaled={...s,audit:s.audit.map(x=>({...x,lot:5}))};
+ assert.equal(mcxInterval({...laterChain,audit:laterChain.audit.map(x=>({...x,lot:5}))},scaled).score,null);
+ assert.equal(mcxInterval({...laterChain,audit:[...laterChain.audit].reverse()},s).score?.total,interval.score?.total);
+ assert.equal(mcxInterval({...laterChain,at:s.at+61000,received:s.received+61000},s).score,null);
+ assert.equal(mcxInterval({...laterChain,levels:null},s).score,null);
+
+ const first=chartSample(s);
+ assert.equal(first.iv,s.audit[2].iv);
+ assert.equal(first.net,s.levels.net);
+ assert.equal(first.flow,null);
+ const changed={...s,at:at+30000,audit:s.audit.map((x,i)=>i?x:{...x,contracts:x.contracts+12,volume:x.volume+4})};
+ const second=chartSample(changed,s);
+ assert.equal(second.oi,12);
+ assert.ok(Math.abs(second.flow!-4*s.audit[0].greeks!.delta)<1e-9);
+ assert.equal(chartSample({...changed,at:at+90000},s).flow,null);
+ assert.equal(chartSample({...changed,expiry:'2027-01-28'},s).oi,null);
+ assert.equal(chartSample({...changed,audit:changed.audit.map(x=>({...x,volume:0}))},s).flow,null);
+ const third=chartSample({...changed,at:at+60000},changed);
+ for(const seconds of [5,15,60,300,900,1800,3600,14400,86400]){
+   const bars=chartBuckets([first,second,third],seconds*1000);
+   assert.equal(bars.at(-1)?.at,third.at);
+   assert.equal(bars.length,seconds<60?3:seconds===60?2:1);
+   assert.equal(bars.at(-1)?.net,third.net);
+ }
+ assert.throws(()=>chartBuckets([first,first],60000));
+ assert.throws(()=>chartBuckets([first],0));
+ assert.equal(nativeSnapshot(snapshot,book,at),'');
+ // The new chain arrived between two futures books. Never project it backwards.
+ const next={...snapshot,at:at+500};
+ assert.equal(stageExposure(snapshot,next,book,at+501),'pending');
+ assert.equal(stageExposure(snapshot,next,{...book,at:at+500},at+501),'ready');
+ assert.equal(stageExposure(next,snapshot,book,at+501),'regression');
+ assert.equal(stageExposure(snapshot,snapshot,book,at),'regression');
+ assert.equal(stageExposure(snapshot,next,{...book,security_id:'other'},at+501),'mismatch');
+ assert.equal(stageExposure(snapshot,next,{...book,at:at+60001},at+60001),'stale');
+ assert.equal(stageExposure(snapshot,next,book,at-3000),'clock');
+ const olderReceipt={...next,series:[{...s,received:s.received-1}]};
+ assert.equal(stageExposure(snapshot,olderReceipt,book,at+501),'regression');
+ for(const other of [{expiry},{security_id:'4'},{symbol:'OTHER'},{exchange_segment:'NSE_FNO'},{at:at-1}]){
+   assert.ok(nativeSnapshot(snapshot,{...book,...other},at));
+ }
+ assert.ok(nativeSnapshot(snapshot,book,at+60001));
+ const profile=strikeValues(s);
+ assert.equal(profile.rows.length,4);
+ assert.equal(profile.move,6);
+ assert.ok(Math.abs(profile.rows.reduce((sum,x)=>sum+x.Net!,0)-s.levels.net)<1e-8);
+ assert.ok(Math.abs(profile.rows.reduce((sum,x)=>sum+x.Unsigned!,0)-s.levels.gross)<1e-8);
+ assert.equal(orbCommodity(JSON.stringify(data)).series[0].price,97);
+ // A tight low-interest outlier cannot veto three independent matching strikes.
+ const thin=quotes[6];const saved={...thin};
+ thin.top_bid_price=5;thin.top_ask_price=5.05;
+ assert.equal(parse().price,100);
+ assert.equal(parse().used,600);
+ assert.equal(parse().audit[6].iv,null);
+ Object.assign(thin,saved);
+ // Two alternative three-way overlaps with equal widths cannot select a direction.
+ const shift=(n:number,x:number)=>{quotes[n].top_bid_price+=x;quotes[n].top_ask_price+=x;};
+ shift(0,-.15);shift(6,.15);
+ assert.equal(parse().parity,null);
+ shift(0,.15);shift(6,-.15);
+ quotes[6].top_ask_price=quotes[6].top_bid_price;
+ assert.equal(parse().audit[7].iv,null);assert.equal(parse().used,600);
+ assert.equal(strikeValues(parse()).rows.find(x=>x.strike===104)?.Net,null);
+ quotes[2].top_ask_price=0;assert.equal(parse().levels,null);
+ quotes[2].top_ask_price=3.05;quotes[4].top_bid_price+=4;quotes[4].top_ask_price+=4;
+ assert.equal(parse().levels,null);
+});
+
+test('no exposure or opacity when the chart has no market yet',()=>{
+ const empty=Reflect.get({},'marketId');
+ assert.equal(exposureWidth(1120,empty),0);
+ assert.equal(liquidityOpacity(empty),'');
+ assert.equal(exposureWidth(1120,'dhan:NSE_EQ:7'),0);
+});

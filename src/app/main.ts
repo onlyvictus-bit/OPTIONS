@@ -240,7 +240,7 @@ async function main(): Promise<void> {
   installTouchSelects();
   installClassicSelects();
   keepCoinRecordings();
-  const [kernels, source] = await Promise.all([kernelsPromise, import.meta.env.VITE_DHAN ? dhanSource() : chooseSource(params, choice, store.state.phoneHistory, serverProbe)]);
+  const [kernels, source] = await Promise.all([kernelsPromise, import.meta.env.VITE_DHAN ? dhanSource(()=>store.state.timeframe) : chooseSource(params, choice, store.state.phoneHistory, serverProbe)]);
   if(import.meta.env.VITE_DHAN){
     const bootstrap=await source.bootstrap(), market=bootstrap.markets[0];
     if(market?.symbol){

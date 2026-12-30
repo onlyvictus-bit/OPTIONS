@@ -337,6 +337,9 @@ export class AbsorptionBook {
   thresholds(ids: readonly string[], s: AbsorptionSettings, now: number): Map<string, number | null> {
     const out = new Map<string, number | null>(), end = Math.floor(now / MINUTE) * MINUTE, start = end - s.sdMinutes * MINUTE;
     for (const id of ids) {
+      // Dhan candidates are prequalified by three consecutive held-touch
+      // observations. Crypto 10 ms thresholds are not meaningful for snapshots.
+      if (id.startsWith('dhan:')) { out.set(id, s.mode === 'fixed' ? s.fixedUsd : 0); continue; }
       if (s.mode === 'fixed') { out.set(id, scaledUsd(s.fixedUsd)); continue; }
       const minutes: AbsorptionMinute[] = [];
       for (const [t, m] of this.#minutes.get(id) ?? []) if (t >= start && t < end) minutes.push(m);
@@ -491,6 +494,15 @@ export function thresholdText(s: AbsorptionSettings, threshold: number): string 
  */
 export function markLines(marks: readonly AbsorptionMark[], s: AbsorptionSettings): InfoLine[] {
   const side = marks[0]!.side, total = inCoins() ? marksCoins(marks) : marks.reduce((a, m) => a + m.usd, 0), lines: InfoLine[] = [];
+  if(marks[0]!.id.startsWith('dhan:')){
+    const m=marks[0]!;
+    return [{ text:'POSSIBLE ABSORPTION · ESTIMATE', bold:true },
+      { text:side==='buy'?'Ask held during estimated buying':'Bid held during estimated selling',wrap:true },
+      { label:'Reported units', text:marksCoins(marks).toLocaleString('en-IN') },
+      { label:'Observations', text:String(marks.length) },
+      ...(marks.length===1?[{label:'Price',text:fmtPrice(m.price)},{label:'Receipt',text:precise(m.t0)}]:[]),
+      {text:'Three held samples. Execution, refill and aggressor are unconfirmed.',wrap:true}];
+  }
   lines.push({ text: t('ABSORPTION'), bold: true, color: side === 'sell' ? 'buy' : 'sell' });
   lines.push({ text: passiveText(side, total), wrap: true });
   if (marks.length === 1) {

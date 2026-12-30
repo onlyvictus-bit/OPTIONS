@@ -1,4 +1,5 @@
-import {black76,impliedVolatility,summarizeFuture} from './gex.ts';
+import {gammaGexScore,type GammaGexOption} from './gex-study.ts';
+import {maxPain,black76,impliedVolatility,summarizeFuture} from './gex.ts';
 
 type Row={Symbol:string;Unit:string;InstrumentName:string;ExpiryDate:string;OptionType:string;StrikePrice:number;
   OpenInterest:number;Volume:number;LTTValue:string;LTP:number;UnderlineContract:string;UnderlineValue:number};
@@ -156,4 +157,181 @@ export async function contractDirectory(text:string){
  });
  check(months.size,'missing options');
  return {symbol:String(d.symbol),segment:String(d.segment),day:String(d.day),source:String(d.source),root,rows,months:[...months].sort()};
+}
+
+// A bridge receipt establishes observation time only. OI multipliers and fill sizes are unknown.
+export function orbCommodity(text:string,mode:'reported'|'paired'='reported'){
+ const d=JSON.parse(text),positive=(n:number)=>Number.isFinite(n)&&n>0;
+ const dateOK=(s:string)=>/^\d{4}-\d\d-\d\d$/.test(s)&&new Date(s).toISOString().slice(0,10)===s;
+ const {symbol,id,future,closeMinute,at,matched}=d;
+ check(d.schema==='orb-mcx-v1'&&typeof symbol==='string'&&symbol.trim()&&typeof id==='string'&&/^\d+$/.test(id)&&dateOK(future)
+   &&Number.isSafeInteger(at)&&at>0&&Number.isInteger(closeMinute)&&closeMinute>=0&&closeMinute<1440,'future metadata');
+ check(Array.isArray(matched)&&matched.length&&new Set(matched).size===matched.length&&Array.isArray(d.series)&&d.series.length===matched.length,'expiry set');
+ const remaining=new Set(matched),ids=new Set([id]),clock=[Math.floor(closeMinute/60),closeMinute%60].map(v=>String(v).padStart(2,'0')).join(':');
+ const source='ORB / MCX_COMM / '+id;
+ type Contract={side:string;strike:number;security_id:string;lot_size:number;tick_size:number;expiry:string};
+ type Quote=Contract&{contract_verified:boolean;open_interest:number;volume:number;implied_volatility:number;last_price:number;top_bid_price:number;top_ask_price:number;top_bid_quantity?:number;top_ask_quantity?:number};
+ let previous=0;
+ const series=(d.series as {at:number;received_at:number;contracts:Contract[];options:{symbol:string;spot:number;reference_id:string;basis:string;expiry:string;future_expiry:string;contracts:Quote[]}}[]).map(s=>{
+   const c=s.options,{expiry,spot:header}=c;
+   check(remaining.delete(expiry)&&dateOK(expiry)&&expiry<=future&&c.symbol===symbol&&c.future_expiry===future&&c.reference_id===id&&c.basis==='MCX_FUTURE'&&positive(header),'future link');
+   const received=s.received_at*1000;
+   check(Number.isSafeInteger(s.at)&&s.at>previous&&s.at<=at&&Number.isSafeInteger(received)&&received>0&&received<=s.at&&s.at-received<=21000,'receipt time');
+   previous=s.at;
+   const time=(Date.parse(expiry+'T'+clock+':00+05:30')-s.at)/31536000000;
+   check(time>0&&s.contracts.length&&s.contracts.length===c.contracts.length,'expired or incomplete chain');
+   const directory=new Map(s.contracts.map(x=>[x.security_id,x])),pairs=new Set<string>();
+   let used=0,oi=0;
+   const rows=c.contracts.map(x=>{
+     const m=directory.get(x.security_id),{strike,open_interest:contracts,volume,side}=x,key=side+strike;
+     check(m&&m.expiry===expiry&&m.side===side&&m.strike===strike&&positive(strike)&&positive(m.tick_size)&&Number.isSafeInteger(m.lot_size)&&m.lot_size>0&&
+       m.lot_size===x.lot_size&&x.contract_verified===true&&typeof x.security_id==='string'&&/^\d+$/.test(x.security_id)&&!ids.has(x.security_id)&&
+       (side==='CALL'||side==='PUT')&&!pairs.has(key),'contract identity');
+     ids.add(x.security_id);pairs.add(key);
+     check(Number.isSafeInteger(contracts)&&contracts>=0&&Number.isSafeInteger(volume)&&volume>=0&&Number.isSafeInteger(oi+=contracts),'quantity');
+     const right=side==='CALL'?'CE' as const:'PE' as const,iv=positive(x.implied_volatility)?x.implied_volatility/100:null;
+     const bid=x.top_bid_price,ask=x.top_ask_price,tick=m.tick_size;
+     const quoted=[bid,ask].every(v=>positive(v)&&Number.isSafeInteger(Math.round(v/tick))&&Math.abs(v/tick-Math.round(v/tick))<1e-6)&&ask>bid;
+     return {right,strike,contracts,units:contracts,price:positive(x.last_price)?x.last_price:NaN,reportedIV:iv,volume,bid,ask,quoted,tick,lot:m.lot_size,
+       key:x.security_id,last:'Unknown',
+       ...(quoted&&Number.isSafeInteger(x.top_bid_quantity)&&x.top_bid_quantity!>0&&
+          Number.isSafeInteger(x.top_ask_quantity)&&x.top_ask_quantity!>0?
+          {bidQty:x.top_bid_quantity,askQty:x.top_ask_quantity}:{})};
+   });
+   check(rows.every(x=>pairs.has((x.right==='CE'?'PUT':'CALL')+x.strike)),'missing counterpart');
+   const puts=new Map(rows.filter(x=>x.right==='PE').map(x=>[x.strike,x]));
+   // At r=0, C-P=F-K. Each simultaneous quote rectangle bounds an implied future.
+   // Fit each expiry independently. A single tight but inconsistent spread cannot veto the rest.
+   const bands=rows.flatMap(call=>{
+     if(call.right!=='CE')return [];
+     const put=puts.get(call.strike)!;
+     check(put.lot===call.lot,'paired lot mismatch');
+     if(!put.quoted||!call.quoted)return [];
+     const lo=call.strike+call.bid-put.ask,hi=call.strike+call.ask-put.bid;
+     return [{call,put,lo,hi,width:hi-lo}];
+   }).sort((a,b)=>a.width-b.width||a.call.strike-b.call.strike);
+   // Closed intervals: visit starts before ends at the same price. Each
+   // maximum occurs at an interval start. On a tie retain the original
+   // three-tightest rule only if it uniquely selects a maximum, without
+   // splitting equally tight quotes. Never optimize against OI or GEX.
+   const tight=bands.slice(0,3);
+   const anchorLo=Math.max(...tight.map(b=>b.lo)),anchorHi=Math.min(...tight.map(b=>b.hi));
+   const anchored=(x:number,y:number)=>bands[2]?.width!==bands[3]?.width&&anchorLo<=x&&y<=anchorHi;
+   const ends=bands.map(b=>b.hi).sort((a,b)=>a-b);
+   const starts=bands.map(b=>b.lo).sort((a,b)=>a-b);
+   let best=0,low=0,high=0,tied=false;
+   for(let i=0,j=0;i<starts.length;){
+     const x=starts[i]!;
+     while(starts[i]===x)i++;
+     while(ends[j]!<x)j++;
+     const support=i-j;
+     if(support>best){best=support;low=x;high=ends[j]!;tied=false;}
+     else if(support===best){
+       const was=anchored(low,high),next=anchored(x,ends[j]!);
+       if(!was&&next){low=x;high=ends[j]!;tied=false;}
+       else if(was===next)tied=true;
+     }
+   }
+   const parity=!tied&&best>=3&&best>bands.length/2&&positive(low)&&positive(high)?
+     {low,high,mid:(low+high)/2,strikes:bands.filter(b=>b.lo<=low&&b.hi>=high).map(b=>b.call.strike)}:null;
+   const paired=mode==='paired',price=paired?(parity?.mid??NaN):header;
+   const fits=new Map<number,number>();
+   if(paired&&parity)for(const {call,put,lo,hi} of bands){
+     if(price<lo||price>hi)continue;
+     const k=call.strike,diff=price-k;
+     // Project both midpoints onto their common parity interval. Solve the OTM leg
+     // to avoid subtracting large intrinsic values and require both prices to re-fit.
+     const lower=Math.max(call.bid,put.bid+diff),upper=Math.min(call.ask,put.ask+diff);
+     // At a closed parity endpoint, recomputing F-K can lose a few ULPs
+     // (7337.9 - 7450 + 305.1 falls just below 193). Never bridge a quote tick.
+     // The interval check above and both model-to-spread checks still apply.
+     const roundoff=Math.min(Math.min(call.tick,put.tick)*1e-6,
+       4*Number.EPSILON*Math.max(price,k,call.ask,put.ask));
+     if(lower-upper>roundoff)continue;
+     const mid=(lower+upper)/2,premium=mid-Math.max(0,diff);
+     if(!positive(premium))continue;
+     const iv=impliedVolatility(premium,price,k,time,diff>0?'PE':'CE',0,0);
+     if(iv===null)continue;
+     if([call,put].every(x=>{
+       const model=black76(price,k,iv,time,x.right,0).price;
+       return model>=x.bid-1e-7&&model<=x.ask+1e-7;
+     }))fits.set(k,iv);
+   }
+   const audit=rows.map(x=>{
+     const {right,strike,contracts,quoted,bid,ask}=x;
+     const iv=paired?fits.get(strike)??null:x.reportedIV;
+     const greeks=iv===null?null:black76(price,strike,iv,time,right,0);
+     const gex=greeks?greeks.gamma*price*price*.01*contracts*(right==='CE'?1:-1):null;
+     if(greeks)used+=contracts;
+     const consistent=quoted&&greeks!==null&&greeks.price>=bid-1e-7&&greeks.price<=ask+1e-7;
+     return {...x,consistent,iv,gex,greeks,reason:!quoted?'No valid spread':!iv?(paired?'Pair or parity unavailable':'No IV'):
+       !consistent?'Model outside spread':!contracts?'No OI':paired?'Quote fit only':'Model only'};
+   });
+   const legs=audit.flatMap(x=>x.iv&&x.units?[{...x,iv:x.iv,expiry,time}]:[]);
+   const pain=oi?maxPain(audit):null;
+   const coverage=oi?used/oi:0;
+   const levels=coverage>=.8&&new Set(legs.map(x=>x.right)).size===2?summarizeFuture(symbol,source,s.at,price,0,legs):null;
+   if(levels)levels.units='normalized per reported OI / 1% futures move';
+   return {expiry,future,price,clock,coverage,used,oi,audit,levels,at:s.at,received,time,pain,parity,header,paired,fitPairs:fits.size};
+ });
+ return {symbol,unit:'reported OI',rate:0,at,source,factor:1,age:0,series};
+}
+
+// Research only. Use the same fitted strikes on both observations and the
+// measured counter difference, never the cumulative total as interval flow.
+type CommoditySeries=ReturnType<typeof orbCommodity>['series'][number];
+export function mcxInterval(row:CommoditySeries,prior?:CommoditySeries){
+ const empty={calls:null as number|null,puts:null as number|null,seconds:0,coverage:0,pairs:0};
+ const stop=(reason:string,stats=empty)=>({...stats,reason,score:null});
+ if(!prior)return stop('Waiting for a second chain receipt');
+ const elapsed=row.received-prior.received;
+ if(!row.paired||!prior.paired||!row.levels||!prior.levels||row.future!==prior.future||
+    row.expiry!==prior.expiry||row.clock!==prior.clock||row.at<=prior.at||elapsed<=0||
+    elapsed>60000||row.at-prior.at>60000||row.at>prior.received+60000||
+    Math.floor((row.at+19800000)/86400000)!==Math.floor((prior.at+19800000)/86400000))
+   return stop('Missing or nonconsecutive matched chains');
+ const old=new Map(prior.audit.map(x=>[x.key,x]));
+ if(old.size!==prior.audit.length||old.size!==row.audit.length)return stop('Contract universe changed');
+ let calls=0,puts=0,used=0,was=0,missing=0;
+ const before:GammaGexOption[]=[],after:GammaGexOption[]=[];
+ const volume:Record<string,string>={},baseline:Record<string,string>={};
+ const nearest=(s:CommoditySeries)=>s.audit.reduce((a,x)=>Math.abs(x.strike-s.price)<Math.abs(a-s.price)||
+    Math.abs(x.strike-s.price)===Math.abs(a-s.price)&&x.strike<a?x.strike:a,Infinity);
+ const atm=nearest(row),priorAtm=nearest(prior);
+ function leg(s:CommoditySeries,x:CommoditySeries['audit'][number],strike:number){
+   if(!x.greeks||!x.iv||!x.consistent)return null;
+   // A shared parity IV forces the CE/PE skew to zero. Recover each ATM
+   // midpoint IV separately for the skew factor only. Keep paired Greeks.
+   const skewIV=x.strike===strike?impliedVolatility((x.ask+x.bid)/2,s.price,x.strike,s.time,x.right,0,0):undefined;
+   if(skewIV===null)return null;
+   return {key:x.key,right:x.right,strike:x.strike,units:x.contracts,lot:x.lot,
+     ...x.greeks,iv:x.iv,skewIV};
+ }
+ for(const x of [...row.audit].sort((a,b)=>a.strike-b.strike||a.right.localeCompare(b.right))){
+   const y=old.get(x.key);
+   if(!y||x.strike!==y.strike||x.right!==y.right||x.tick!==y.tick||x.lot!==y.lot)return stop('Contract revision changed');
+   old.delete(x.key);
+   // Contract counts and underlying-quantity counts coincide at lot 1.
+   // For larger lots, directory size alone cannot establish the feed unit.
+   if(x.lot!==1)return stop('OI and volume units ambiguous for this lot');
+   if(![x.volume,y.volume].every(v=>Number.isSafeInteger(v)&&v>=0)||x.volume<y.volume)
+     return stop('Volume counter missing or reset');
+   const change=x.volume-y.volume;
+   if(x.right==='CE')calls+=change;else puts+=change;
+   const a=leg(prior,y,priorAtm),b=leg(row,x,atm);
+   if(!a||!b){missing+=change;continue;}
+   before.push(a);after.push(b);used+=x.contracts;was+=y.contracts;
+   baseline[x.key]=String(y.volume);volume[x.key]=String(change);
+ }
+ if(!Number.isSafeInteger(calls+puts))return stop('Volume overflow');
+ const stats={calls,puts,seconds:elapsed/1000,coverage:Math.min(used/row.oi,was/prior.oi),pairs:after.length/2};
+ if(!(stats.coverage>=.8)||after.length<6)return stop('Insufficient common fitted OI',stats);
+ if(missing)return stop('Missing Greeks for '+missing+' changed volume units',stats);
+ if(!after.some(x=>x.strike===atm)||!before.some(x=>x.strike===priorAtm))return stop('Missing ATM quotes',stats);
+ if(!(calls+puts))return stop('No observed volume change',stats);
+ // The reference reads only prior OI, gamma and skew. Only the current
+ // interval contributes to the delta-weighted volume factor.
+ const score=gammaGexScore([{spot:prior.price,options:before,volume:baseline},{spot:row.price,options:after,volume}]);
+ if(!score||!Number.isFinite(score.total))return stop('Incomplete factors',stats);
+ return {...stats,score,reason:''};
 }

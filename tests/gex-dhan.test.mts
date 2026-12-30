@@ -31,7 +31,8 @@ test('5-level sparse full packet preserves tick identity, rejects malformed and 
  assert.throws(()=>subscriptions([a,b],{depths:[5],batch:1,total:2}));
 });
 
-import {RelaySession,activeFutures} from '../backend/gex-dhan.ts';
+import {cashExposure} from '../src/app/gex-native.ts';
+import {RelaySession,activeFutures,ChartPublisher} from '../backend/gex-dhan.ts';
 import type {Universe} from '../backend/gex-session.ts';
 const spot={...a,name:'IDX_I',segment:0,id:1,key:'IDX_I:1',depth:0 as const};
 const fut={...a,id:999,key:'NSE_FNO:999',depth:0 as const};
@@ -83,7 +84,26 @@ test('default inert, simulated socket and REST → canonical 150-leg session, ra
    const get=()=>c.optionChain({Expiry:expiry,UnderlyingScrip:1,UnderlyingSeg:'IDX_I'},(r,t)=>session.chain(expiry,r,t,'percent'));
    assert.equal(await get(),true);assert.equal(await get(),false);now+=3;
  }
- const {levels,metrics}=session.publish({id:'test',asOf:String(open),bars:[]});
+ const slice={id:'test',asOf:String(open),bars:[]};
+ const result=session.publish(slice);
+ const {levels,metrics}=result;
+ const publication=await publicationCopy(await new ChartPublisher(u).write(slice,result));
+ const book={symbol:'DEMO',exchange_segment:'IDX_I',security_id:'1',at:Number(open/1000000n)};
+ const converted=await cashExposure(publication.body,publication.pin,book);
+ const report=JSON.parse(JSON.parse(publication.body).report);
+ const later=await publicationCopy(JSON.stringify({...report,ordinal:42}));
+ assert.equal((await cashExposure(later.body,later.pin,book)).series.length,3);
+ for(const ordinal of [0,-1,1.5,'2']){
+   const bad=await publicationCopy(JSON.stringify({...report,ordinal}));
+   await assert.rejects(cashExposure(bad.body,bad.pin,book));
+ }
+ assert.equal(converted.series.length,3);
+ assert.equal(converted.series[0].audit.length,50);
+ assert.equal(converted.series[0].audit[0].contracts,metrics.options[0].units);
+ assert.equal(converted.series[0].levels?.callWall,levels.expiries[0].callWall);
+ await assert.rejects(cashExposure(publication.body,publication.pin,{...book,security_id:'2'}));
+ await assert.rejects(cashExposure(publication.body,publication.pin,{...book,exchange_segment:'BSE_EQ'}));
+ await assert.rejects(cashExposure(publication.body,'a'.repeat(64),book));
  assert.equal(metrics.options.length,150);assert.equal(metrics.options[0].iv,.16);assert.equal(metrics.options.at(-1)?.lot,50);
  assert.equal(metrics.basis,2);assert.equal(levels.expiries.length,3);
  assert.ok(Math.abs(levels.net)<1e-6);
@@ -151,6 +171,15 @@ test('independent paper gates need linked tape, both book sides, dated costs and
  const result=decisionEvidence(input,e);
  assert.equal(paperGates({...result,healthy:true,room:true,environment:true,side:'CE',trap:false}).state,'CE PAPER SETUP',JSON.stringify(result.notes));
  assert.equal(result.maximumLoss,110.75);
+ assert.ok(result.plan);
+ assert.equal(result.plan.key,result.selected?.key);
+ assert.equal(result.plan.request.spotStop,input.stop);
+ assert.equal(result.plan.request.spotTarget,input.target);
+ assert.equal(result.plan.request.targetAt,String(BigInt(input.asOf)+BigInt(e.execution.holdNs)));
+ assert.deepEqual(result.plan.request.costs,e.execution.costs);
+ assert.equal(result.plan.request.requireAskDepth,true);
+ assert.equal(decisionEvidence(mismatch,e).plan,null);
+ assert.equal(decisionEvidence(input,{...e,epoch:'2'}).plan,null);
  assert.equal(decisionEvidence(input,{...e,epoch:'2'}).flow,false);
  assert.equal(decisionEvidence(input,{...e,execution:{...e.execution,maxDebit:10}}).risk,false);
  assert.equal(decisionEvidence(input,{...e,tape:{...e.tape,through:before}}).flow,false);
@@ -372,4 +401,89 @@ test('publication requires independent evidence pin and exact broker unit, fees 
  for(const patch of [{entryPaise:201},{unit:'lots'},{quantity:49},{available:String(open+1n)}])
    await assert.rejects(send({...proof,receipt:{...receipt,...patch}}));
  await assert.rejects(publicationCopy(report,{raw:JSON.stringify(proof),pin:c},.05));
+});
+
+test('late heartbeat, delayed open and revoked subscription cannot revive a silent relay',()=>{
+ for(const mode of ['heartbeat','tick','delayed open','revoked']){
+   let now=0,allowed=true,sent=0,updates=0;
+   const socket:any={close:()=>{},send:()=>sent++};
+   const port={authorize:()=>allowed,now:()=>now,receipt:()=>open,connect:()=>socket,post:async()=>{throw Error('unexpected')}};
+   const c=new RelayClient(port,[spot],{depths:[0],batch:1,total:1,scope:'unknown',skewNs:1n,staleMs:100,retryMs:5,capMs:20,chainIntervalMs:3},()=>updates++,()=>{},true);
+   c.poll();
+   if(mode==='heartbeat'||mode==='tick'){
+     socket.onopen();now=100;socket.onmessage({data:mode==='tick'?ticker(spot,1000):'heartbeat'});
+   }else{
+     if(mode==='revoked')allowed=false;else now=101;
+     socket.onopen();assert.equal(sent,0);
+   }
+   assert.equal(updates,0);assert.equal(c.health.state,mode==='revoked'?'locked':'backoff');
+ }
+});
+
+import {analytics} from '../src/app/dhan-analytics.ts';
+test('book-only rows never generate tape, flow, or candles, and recovery rebases volume',()=>{
+ const row=(timestamp:number,volume:number,book_only=false)=>({timestamp,volume,book_only,ltp:100,
+   depth:{buy:[{price:99}],sell:[{price:100}]},last_trade_ms:book_only?1000:timestamp});
+ const rows=[row(1000,10),row(61000,20,true),row(121000,30),row(122000,32)];
+ const stats=analytics(rows,'test',1);
+ assert.deepEqual(stats.printRows,[3]);
+ assert.equal(stats.summary.volume,2);
+ assert.deepEqual(stats.candles('1m',0,Infinity).map(c=>c[5]),[0,2]);
+ assert.deepEqual(analytics([rows[1]!],'test',1).candles('1m',0,Infinity),[]);
+});
+
+import {oiStress} from '../src/app/liquidity-signals.ts';
+import {recoverBooks} from '../src/app/dhan-history.ts';
+test('ORB recovery keeps a bounded contiguous suffix beyond 300',()=>{
+ const all=Array.from({length:1200},(_,i)=>({seq:i+1,frame:i+1}));
+ const valid=(x:unknown):x is number=>Number.isSafeInteger(x);
+ assert.equal(recoverBooks(all.slice(0,-1),0,1200,valid).length,1199);
+ assert.throws(()=>recoverBooks(all,0,1201,valid));
+});
+
+test('OI contraction uses observed intervals only and never crosses a reset, stale trade or replay clock',()=>{
+ const rows=[100,101,99,97,103].map((ltp,i)=>({ltp,oi:100-i*5,volume:10*i,timestamp:1000+i*1000,last_trade_ms:1000+i*1000,epoch:1}));
+ const fresh=oiStress(rows,3000);
+ assert.deepEqual(fresh.cells.map(x=>[x.time,x.price,x.drop,x.move]),[[2000,101,5,1],[3000,99,5,-1]]);
+ assert.equal(fresh.peak,5);
+ for(const patch of [{gapBefore:true},{book_only:true},{oi:undefined},{oi:0},{oi:NaN},{oi:105},{volume:0},{epoch:2},{last_trade_ms:0},{timestamp:1000},{ltp:100}]){
+  assert.equal(oiStress([rows[0]!,{...rows[1]!,...patch}],5000).cells.length,0,JSON.stringify(patch));
+ }
+ assert.equal(oiStress([{...rows[0]!,book_only:true},rows[1]!],5000).cells.length,0);
+});
+
+test('recovered depth is a contiguous suffix, never a fabricated bridge',()=>{
+ const books=[3,4,5].map(seq=>({seq,frame:{n:seq}}));
+ const pick=(n:number)=>recoverBooks(books,n,6,(x):x is {n:number}=>!!x&&typeof x==='object'&&'n' in x);
+ assert.deepEqual(pick(3),[{n:4},{n:5}]);
+ assert.deepEqual(pick(0),books.map(x=>x.frame));
+ for(const rows of [[books[0],books[2]],[books[2],books[1]],[books[0],books[0]],[books[1]],Array(301).fill(books[0]),[{seq:5,frame:null}]]){
+  assert.throws(()=>recoverBooks(rows,1,6,(x):x is object=>!!x));
+ }
+});
+
+import {nativeProfile} from '../src/app/dhan-analytics.ts';
+import {tradedRows} from '../src/app/traded.ts';
+
+test('native profile preserves integer GOLD units across a shared display row',()=>{
+ const depth={buy:[{price:124831}],sell:[{price:124833}]};
+ const a=analytics([124832,124833,124831].map((ltp,i)=>({ltp,depth,timestamp:60000+i*1000,volume:i*6})),'dhan:x',1);
+ const profile=nativeProfile(a.fp.profile(['dhan:x'],0,120000,10),a.trades);
+ const rows=tradedRows(profile,10,124820,124850,true);
+ assert.equal(rows.coins!.buy[1],6);
+ assert.equal(rows.coins!.sell[1],6);
+});
+test('absorption proxy needs three consecutive held touches and excludes gaps, stale and missing sizes',()=>{
+ const depth={buy:[{price:99,quantity:6}],sell:[{price:100,quantity:8}]};
+ const rows=[0,1,2,3].map(i=>({timestamp:60000+i*1000,last_trade_ms:60000+i*1000,ltp:100,volume:50+i*3,depth}));
+ const signal=analytics(rows,'dhan:x',1).absorption;
+ assert.equal(signal.groups.length,1);
+ assert.equal(signal.groups[0]!.t0,63000);
+ assert.equal(signal.groups[0]!.side,'buy');
+ assert.equal(signal.ask(['dhan:x'],[0],0,63000,100).groups.length,0);
+ assert.equal(signal.ask(['dhan:x'],[301],0,65000,100).groups.length,0);
+ assert.deepEqual(signal.profile(['dhan:x'],[0],0,65000,1).instruments[0]!.rows,[[100,0,300]]);
+ for(const patch of [{book_only:true},{gapBefore:true},{last_trade_ms:1000},{ltp:99},{depth:{buy:[{price:99}],sell:[{price:100}]}},{volume:50}]){
+   assert.equal(analytics(rows.map((r,i)=>i===1?{...r,...patch}:r),'dhan:x',1).absorption.groups.length,0);
+ }
 });

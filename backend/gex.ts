@@ -270,7 +270,7 @@ function bookContext(c:Chain) {
       bidTicks:String(p.rows[0].px_ticks),askTicks:String(p.rows[p.saved_bids].px_ticks)};
   });
 }
-function maxPain(legs:Leg[]) {
+export function maxPain(legs:Pick<Leg,'units'|'strike'|'right'>[]) {
   const candidates=[...new Set(legs.map(l=>l.strike))].sort((a,b)=>a-b);
   const curve:{strike:number;payout:number}[]=[];
   let best=Infinity,levels:number[]=[];
@@ -381,6 +381,26 @@ export function calculatePositionMode(c:Chain,mode:PositionMode,volumeIncrements
     return {...q,oi:String(sum)};
   });
   return {mode,positionSource:'open interest plus validated current-session volume proxy',calculation:calculateGex({...c,oiUnit:'units',quotes},band,tolerance)};
+}
+
+// Sorted observations. A null clock is a hard boundary (session, identity or reset).
+// Sample only at/before each target, within both one minute and the source deadline.
+export function historyMarkers<T>(rows:readonly T[],end:number,now:bigint,
+ clock:(r:T)=>bigint|null,until:(r:T)=>bigint){
+ const minute=60000000000n;
+ let i=end;
+ return [15,30,60].map(minutes=>{
+   const target=now-BigInt(minutes)*minute;
+   let sample:T|undefined;
+   for(;i>=0;i--){
+     const row=rows[i],at=clock(row);
+     if(at===null){i=-1;break;}
+     if(at>target)continue;
+     if(target-at<minute&&target<=until(row))sample=row;
+     break;
+   }
+   return {minutes,sample};
+ });
 }
 
 /** Recalculate every aggregation and root for a user-selected expiry subset. */

@@ -7,7 +7,7 @@ import path from 'node:path';
 // Use the original profiles painter and the same price transform as HeatSession.
 const rail=`
  const split=x1+GEX_W*.55;
- const ghosts=PAST.map(p=>({vals:d.ago[p.ago]?fit.idx.map(i=>d.ago[p.ago].gex[i]):null,color:p.color,mark:p.mark}));
+ const ghosts=[...PAST].reverse().map(p=>({vals:d.ago[p.ago]?fit.idx.map(i=>d.ago[p.ago].gex[i]):null,color:p.color,mark:p.mark}));
  barsPanel(ctx,ks,fit.idx.map(i=>d.now.gex[i]),y,rowH,x1+4,split,ghosts);
  ctx.fillStyle=COL.muted;ctx.textAlign="center";ctx.fillText(d.kind.toUpperCase()+" GEX",(x1+split)/2,bottom+12);
  if(d.curve?.length){
@@ -24,6 +24,11 @@ const rail=`
    ctx.fillText("CHARM",(split+w)/2,bottom+12);
  }
 `;
+// Scope unit formatting to one chart. Other panes can still carry INR exposure.
+const normalizedFormatter=(owner:string)=>`
+ const gex=(v,opts)=>${owner}.normalized
+   ? (Number.isFinite(v)?(opts?.sign&&v>0?"+":"")+v.toLocaleString("en-IN",{maximumFractionDigits:2}):"—")
+   : formatExposure(v,opts);`;
 const entry=`
 import React from 'react';
 import {createRoot} from 'react-dom/client';
@@ -52,10 +57,33 @@ export function edgeCharts():Plugin{
     plugins:[{name:'india',setup(b:{onLoad(filter:object,fn:(a:{path:string})=>object):void}){
      b.onLoad({filter:/(GexProfile\.tsx|HeatViews\.tsx|format\.ts)$/},({path:file})=>({
        loader:file.endsWith('tsx')?'tsx':'ts',contents:readFileSync(file,'utf8')
-        .replace('label: fut ?','label: map.spot.basis==="future" ? "FUT" : fut ?')
+        .replace('import { distText, gex,','import { distText, gex as formatExposure,')
+        .replace('import { gex, nyTime,','import { gex, gex as formatExposure, nyTime,')
+        .replace(/export default function GexProfile.*?\) \{/,m=>m+normalizedFormatter('map'))
+        .replace(/export function HeatBoard.*?\) \{/,m=>m+normalizedFormatter('d'))
+        // Feed the existing extra levels to GexProfile's own price and tag layout.
+        .replace('const smv = map.straddle_move;', `
+          const grouped=new Map();
+          for(const [price,name,color,dashes] of levels.extra??[]){
+            if(!Number.isFinite(price)||!inRange(price))continue;
+            const row=grouped.get(price);
+            if(row)row.names.push(name);
+            else grouped.set(price,{names:[name],color,dashes});
+          }
+          for(const [price,{names,color,dashes}] of grouped){
+            const label=names.every(n=>n.startsWith("MP "))?"MAX PAIN"+(names.length>1?" ×"+names.length:" "+names[0].slice(3)):names.join(" / ");
+            tags.push({key:"extra-"+price,y:y(price),label,value:fw(price,price.toLocaleString("en-IN",{maximumFractionDigits:8})),fill:"#000",ink:color,stroke:color,line:color,dash:dashes.join(" "),w:1.25});
+          }
+          const smv = map.straddle_move;`)
+        .replace('label: fut ?','label: map.implied ? "IMP F" : map.spot.basis==="future" ? "FUT" : fut ?')
         .replaceAll('spotRef(map.spot.basis)','map.spot.basis==="future"?"future":spotRef(map.spot.basis)')
-        .replace('>SPOT {levelText(d.spot','>{d.future?"FUT":"SPOT"} {levelText(d.spot')
+        .replace('>SPOT {levelText(d.spot','>{d.implied?"IMP F":d.future?"FUT":"SPOT"} {levelText(d.spot')
         .replace(/export const india = .+?;/,'export const india = true;')
+        // Export the original painter's row boundaries for hit testing, including zero values.
+        .replace('ctx.clearRect(0, 0, size.width, height);','ctx.canvas.gexRail=null;ctx.clearRect(0, 0, size.width, height);')
+        .replace('for (const v of vals) if (v !== null) max', 'ctx.canvas.gexRail??={x0,x1,strikes,rows:bands(strikes,y)};for (const v of vals) if (v !== null) max')
+        .replace('"Net GEX ($ per 1% move)"','d.kind.toUpperCase()+" GEX"+(d.normalized?" (reported OI / 1%)":" (₹ per 1%)")')
+        .replace('"Charm ($ of dealer delta per hour)"','d.normalized?"Charm (Δ × reported OI / day)":"Charm (Δ units / day)"')
         .replaceAll('America/New_York','Asia/Kolkata').replaceAll(' ET',' IST').replaceAll('$ per','₹ per')
         .replace('if (india) body = body.replace("$", "₹");','if(india)body="₹"+(a>=1e7?(a/1e7).toLocaleString("en-IN",{maximumFractionDigits:2})+"cr":a.toLocaleString("en-IN",{maximumFractionDigits:0}));')
         .replace(/new Date\(.*?e\.expiry.*?\)\.toLocaleDateString\("en-US".*?\)/,'e.expiry')

@@ -5,6 +5,7 @@ import {priceOption} from '../../backend/gex.ts';
 import {summarizeResearch,type ResearchRecord} from '../../backend/gex-research.ts';
 
 export interface PaperDeskSnapshot {
+  guide?:{key:string;request:PaperInput}|null;
   identity:string; asOf:string; underlying:string; spot:number; rate:number; dividend:number;
   maxQuoteAgeNs:string; options:PaperOption[]; modelVersion:string; inputHash:string;
   marks?:{orbHigh?:number;orbLow?:number;callWall?:number;putWall?:number;atr?:number};
@@ -26,7 +27,7 @@ export function mountPaperDesk(host:HTMLElement,initial:PaperDeskSnapshot):Paper
   const controls=element('div'),summary=element('p'),output=element('pre'),journal=element('pre');
   controls.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:end';output.style.cssText=journal.style.cssText='margin:0;white-space:pre-wrap;overflow:auto';
   root.append(element('strong','PAPER PLAN · OFFLINE RESEARCH'),controls,summary,output,journal);host.replaceChildren(root);
-  let snapshot=initial,selected='',savedIdentity=initial.identity;const records:ResearchRecord[]=[];
+  let snapshot=initial,selected='',manual=false;const records:ResearchRecord[]=[];
   const side=element('select');for(const value of ['CE','PE'])side.append(element('option',value));
   const field=(name:string,value:string)=>{const label=element('label',name+' '),input=element('input') as HTMLInputElement;input.type='number';input.step='any';input.value=value;input.style.width='82px';label.append(input);controls.append(label);return input;};
   controls.append(element('label','Side '));controls.lastElementChild!.append(side);
@@ -43,6 +44,26 @@ export function mountPaperDesk(host:HTMLElement,initial:PaperDeskSnapshot):Paper
   chart.width=1400;chart.height=220;chart.style.cssText='display:block;width:100%;height:220px;touch-action:none;cursor:ns-resize;background:#08111c';
   root.insertBefore(help,summary);root.insertBefore(chart,summary);root.append(stress);
   const handles=[entry,stop,target1,target2];
+  const origin=element('small'),restore=element('button','Use decision guide');
+  controls.append(restore);root.insertBefore(origin,help);
+  function defaults(){
+    const g=snapshot.guide,q=g?.request;
+    selected=g?.key??'';manual=false;drag=undefined;
+    side.value=q?.right??'CE';
+    entry.value=String(snapshot.spot);
+    stop.value=String(q?.spotStop??snapshot.marks?.orbLow??snapshot.spot*.995);
+    target1.value=String(q?.spotTarget??snapshot.marks?.callWall??snapshot.spot*1.005);
+    const second=q?q.spotTarget+(q.spotTarget-q.spotEntry)*.5:snapshot.spot*1.01;
+    target2.value=String(second>0?second:target1.value);
+    hold.value=String(q?Number(BigInt(q.targetAt)-BigInt(q.entryAt))/60e9:15);
+    lots.value=String(q?.lots??1);minimumRR.value=String(q?.minimumNetRR??1);
+    fees.value=String(q?q.costs.entryFixed+q.costs.exitFixed:0);
+    slippage.value=String(q?.costs.perUnitSlippage??0);
+    budget.value=q?.maxDebit==null?'':String(q.maxDebit);
+    depth.checked=!!q?.requireAskDepth;
+  }
+  function edit(){manual=true;redraw();}
+  restore.onclick=()=>{if(snapshot.guide){defaults();redraw();}};
   let drag:HTMLInputElement|undefined,lo=0,hi=0;
   const y=(n:number)=>200-(n-lo)*180/(hi-lo);
   function paint(){
@@ -61,10 +82,10 @@ export function mountPaperDesk(host:HTMLElement,initial:PaperDeskSnapshot):Paper
     drag=handles.slice().sort((a,b)=>Math.abs(y(a.valueAsNumber)-e.offsetY)-Math.abs(y(b.valueAsNumber)-e.offsetY))[0];
     chart.setPointerCapture(e.pointerId);
   };
-  chart.onpointermove=e=>{if(drag){drag.value=String(Number((lo+(200-e.offsetY)*(hi-lo)/180).toFixed(4)));redraw();}};
+  chart.onpointermove=e=>{if(drag){drag.value=String(Number((lo+(200-e.offsetY)*(hi-lo)/180).toFixed(4)));edit();}};
   chart.onlostpointercapture=()=>{drag=undefined;paint();};
   for(const minutes of [5,15,30,60]){
-    const b=element('button',minutes+'m');b.onclick=()=>{hold.value=String(minutes);redraw();};controls.append(b);
+    const b=element('button',minutes+'m');b.onclick=()=>{hold.value=String(minutes);edit();};controls.append(b);
   }
   for(const [title,level] of [['ORB midpoint','mid'],['Opposite edge','edge'],['Next wall','wall'],['2R','rr']]){
     const b=element('button',title);b.onclick=()=>{
@@ -72,11 +93,14 @@ export function mountPaperDesk(host:HTMLElement,initial:PaperDeskSnapshot):Paper
       const v=level==='mid'?m?.orbHigh&&m.orbLow?(m.orbHigh+m.orbLow)/2:undefined:level==='edge'?ce?m?.orbLow:m?.orbHigh:
         level==='wall'?ce?m?.callWall:m?.putWall:3*entry.valueAsNumber-2*stop.valueAsNumber;
       if(v==null){summary.textContent='Unavailable reference';return;}
-      (level==='mid'||level==='edge'?stop:target1).value=String(v);redraw();
+      (level==='mid'||level==='edge'?stop:target1).value=String(v);edit();
     };controls.append(b);
   }
   const inputValue=(input:HTMLInputElement,label:string)=>{if(input.value===''||!Number.isFinite(input.valueAsNumber))throw Error('enter '+label);return input.valueAsNumber;};
   function request(target:number):PaperInput {
+    const guide=snapshot.guide?.request;
+    const ivShocks=[-inputValue(shock,'IV shock')/100,0,inputValue(shock,'IV shock')/100];
+    if(guide&&!manual)return {...guide,spotTarget:target,ivShocks};
     const duration=inputValue(hold,'hold duration');if(!Number.isInteger(duration)||duration<1||duration>1440)throw Error('hold duration must be whole minutes from 1 to 1440');
     const sideValue=side.value as 'CE'|'PE', at=asNs(snapshot.asOf,'snapshot time'), exit=String(at+BigInt(duration)*60_000_000_000n);
     return {underlying:snapshot.underlying,right:sideValue,spotEntry:inputValue(entry,'entry'),spotTarget:target,spotStop:inputValue(stop,'stop'),entryAt:snapshot.asOf,targetAt:exit,stopAt:exit,
@@ -87,9 +111,12 @@ export function mountPaperDesk(host:HTMLElement,initial:PaperDeskSnapshot):Paper
         const mid=priceOption(entry.valueAsNumber,o.strike,o.iv,t,o.right,snapshot.rate,snapshot.dividend).price;
         const half=(o.ask-o.bid)/2;
         return {...o,askUnits:undefined,ask:Math.ceil((mid+half)/o.tick)*o.tick,bid:Math.floor((mid-half)/o.tick)*o.tick};
-      }),ivShocks:[-inputValue(shock,'IV shock')/100,0,inputValue(shock,'IV shock')/100]};
+      }),ivShocks};
   }
   function redraw(){
+    restore.disabled=!snapshot.guide||!manual;
+    origin.textContent=snapshot.guide&&!manual?'Decision guide · same contract, T1, stop, hold and costs. Target 2 is an extra scenario.':
+      'Manual scenario · independent of guide. Check costs and execution depth before comparing.';
     paint();stress.replaceChildren();select.replaceChildren();log.disabled=true;
     try {
       const shift=inputValue(shock,'IV shock')/100;
@@ -195,16 +222,22 @@ export function mountPaperDesk(host:HTMLElement,initial:PaperDeskSnapshot):Paper
     }catch(error){root.dataset.state='BLOCKED';summary.textContent='WAIT · '+(error instanceof Error?error.message:'invalid paper plan');output.textContent='Enter valid spot levels, costs, integer lots and a forward duration.';log.disabled=true;}
   }
   function renderJournal(){const report=summarizeResearch(records.filter(r=>BigInt(r.at)<=BigInt(snapshot.asOf)));journal.textContent=report.total?`Journal · ${report.total} scenarios · modeled ${report.modeled} · observed ${report.realized} · net ₹${number(report.netPnl)}\n${report.sampleWarning??'Research-only results. Compare unseen sessions before inference.'}`:'';}
-  select.onchange=()=>{selected=select.value;redraw();};log.onclick=()=>{
+  select.onchange=()=>{selected=select.value;edit();};log.onclick=()=>{
     const result=comparePaperContracts(request(inputValue(target1,'target 1'))).candidates.find(candidate=>candidate.key===selected);if(!result)return;
-    records.push({id:crypto.randomUUID(),at:snapshot.asOf,underlying:snapshot.underlying,strategy:'manual-paper-plan',outcome:'SIMULATED_EXIT',right:side.value as 'CE'|'PE',expiry:result.expiry,strike:result.strike,modelVersion:snapshot.modelVersion,entryPremium:result.entryPremium,exitPremium:result.target.premium,units:(snapshot.options.find(option=>option.key===selected)?.lot??0)*inputValue(lots,'lots'),costs:inputValue(fees,'fees')+2*inputValue(slippage,'slippage')*(snapshot.options.find(o=>o.key===selected)?.lot??0)*lots.valueAsNumber,observedExit:false,maximumAdverse:null,maximumFavorable:null,holdMinutes:inputValue(hold,'hold duration'),reason:'modelled scenario',inputHash:snapshot.inputHash});renderJournal();};
-  for(const input of [side,entry,stop,target1,target2,hold,lots,fees,slippage,minimumRR,shock,depth,budget])input.addEventListener('input',redraw);
-  redraw();
+    records.push({id:crypto.randomUUID(),at:snapshot.asOf,underlying:snapshot.underlying,strategy:snapshot.guide&&!manual?'guide-paper-plan':'manual-paper-plan',outcome:'SIMULATED_EXIT',right:side.value as 'CE'|'PE',expiry:result.expiry,strike:result.strike,modelVersion:snapshot.modelVersion,entryPremium:result.entryPremium,exitPremium:result.target.premium,units:(snapshot.options.find(option=>option.key===selected)?.lot??0)*inputValue(lots,'lots'),costs:inputValue(fees,'fees')+2*inputValue(slippage,'slippage')*(snapshot.options.find(o=>o.key===selected)?.lot??0)*lots.valueAsNumber,observedExit:false,maximumAdverse:null,maximumFavorable:null,holdMinutes:inputValue(hold,'hold duration'),reason:'modelled scenario',inputHash:snapshot.inputHash});renderJournal();};
+  for(const input of [side,entry,stop,target1,target2,hold,lots,fees,slippage,minimumRR,shock,depth,budget])input.addEventListener('input',edit);
+  defaults();redraw();
   return {
-    update(next){if(next.identity!==savedIdentity){selected='';savedIdentity=next.identity;}snapshot=next;redraw();},
+    update(next){
+      const changed=next.identity!==snapshot.identity||next.inputHash!==snapshot.inputHash||next.asOf!==snapshot.asOf||
+        next.guide?.key!==snapshot.guide?.key||next.guide?.request.targetAt!==snapshot.guide?.request.targetAt;
+      snapshot=next;
+      if(changed||!manual)defaults();
+      redraw();
+    },
     setSpotLevel(level,value){
       if(!Number.isFinite(value)||value<=0)throw Error('invalid underlying level');
-      const input={entry,stop,target1,target2}[level];input.value=String(value);redraw();
+      const input={entry,stop,target1,target2}[level];input.value=String(value);edit();
     },
     destroy(){root.remove();},records(){return records;}
   };

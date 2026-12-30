@@ -28,7 +28,8 @@ export function readHealth(body: unknown): LocalServer {
 /** Ask this page's own server about itself. Not the data source (a page on another coin reads the exchanges itself wherever it is served from), and never asked on a file host. */
 export async function localServer(waitMs = 1_500): Promise<LocalServer> {
   const not = (failed: boolean): LocalServer => ({ local: false, mcp: null, port: null, failed });
-  if (fileHost()) return not(false);
+  // The isolated raw replay host serves publications and assets only.
+  if (fileHost() || (location.origin === 'http://127.0.0.1:63863' && new URLSearchParams(location.search).get('feed') === 'raw')) return not(false);
   let response: Response;
   try { response = await fetch('api/health', { signal: AbortSignal.timeout(waitMs), cache: 'no-store' }); } catch { return not(true); }
   // A host without the route answers (a 404, a page of its own): that is an answer. A server that failed or a cut answer is not.

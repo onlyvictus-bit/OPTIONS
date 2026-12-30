@@ -12,7 +12,7 @@ export function showCandles(live:boolean){
  label.style.cssText='flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden';
  for(const s of [5,15,60,300])select.add(new Option(s<60?s+' sec':s/60+' min',String(s)));
  head.append(select,label);wrap.append(head,canvas);app.before(wrap);
- const css=document.createElement('style');css.textContent='#app{height:calc(100dvh - 264px)!important} #orb-candles button{background:#203649;color:#e6f5ff;border:1px solid #50718a;border-radius:4px;font:16px/20px system-ui;min-width:30px;cursor:pointer} #orb-candles button:hover{background:#386180}'+(live?'#app:empty{display:none}body{background:#101d2b}':'');document.head.append(css);
+ const css=document.createElement('style');css.textContent='#app{height:calc(100dvh - 264px - var(--map-gex-height, 0px))!important} #orb-candles button{background:#203649;color:#e6f5ff;border:1px solid #50718a;border-radius:4px;font:16px/20px system-ui;min-width:30px;cursor:pointer} #orb-candles button:hover{background:#386180}'+(live?'#app:empty{display:none}body{background:#101d2b}':'');document.head.append(css);
  let mode='normal',offset=0,limit=0,hover=-1,precision=2,stepSize=.1,name='',status=t('Waiting for ORB'),last=0,key='',archive:Archive={};
  let walls:{price:number;quantity:number}[]=[];
  const pts:{t:number;p:number}[]=[];
@@ -25,7 +25,7 @@ export function showCandles(live:boolean){
  const max=button(t('Maximize candles'),'\u25a1',()=>resize('max'));
  function resize(next:string){
    mode=next;hover=-1;wrap.dataset.size=mode;
-   app.style.setProperty('height',mode==='min'?remainingHeight(106):remainingHeight(264),'important');
+   app.style.setProperty('height',mode==='min'?'calc(100dvh - 106px - var(--map-gex-height, 0px))':'calc(100dvh - 264px - var(--map-gex-height, 0px))','important');
    app.style.visibility=mode==='max'?'hidden':'';app.inert=mode==='max';
    wrap.style.position=mode==='max'?'fixed':'';wrap.style.inset=mode==='max'?'76px 0 0':'';wrap.style.zIndex=mode==='max'?'1000':'';
    draw();window.dispatchEvent(new Event('resize'));
@@ -37,7 +37,9 @@ export function showCandles(live:boolean){
  canvas.onmousemove=e=>{hover=e.offsetX;draw();};
  canvas.onmouseleave=()=>{hover=-1;draw();};
  function draw(){
- const full=mode==='max'||(mode==='normal'&&live&&!last);
+ // A fresh ladder can arrive before the first trade. Keep the native
+ // analytics and order book visible in that state, including after a reload.
+ const full=mode==='max'||(mode==='normal'&&live&&!last&&!walls.length);
  min.hidden=mode==='min';max.hidden=mode==='max';restore.hidden=mode==='normal';
  canvas.style.display=mode==='min'?'none':'block';
  wrap.style.height=mode==='min'?'30px':full?remainingHeight(76):'188px';
@@ -100,6 +102,7 @@ export function showCandles(live:boolean){
  }
  select.onchange=()=>{offset=0;draw();};window.addEventListener('mapper-sr',draw);window.addEventListener('resize',draw);setInterval(draw,2000);draw();
  return {
+ minimize(){resize('min');},
  selectInstrument(i:{symbol:string;tick_size:number},saved:Archive){
    const id=JSON.stringify(i);
    if(key!==id){offset=0;walls=[];pts.length=0;last=0;name=i.symbol;key=id;stepSize=i.tick_size;precision=Math.min(8,Math.max(2,String(stepSize).split('.')[1]?.length??0));if(saved.bars?.length)select.value='60';}

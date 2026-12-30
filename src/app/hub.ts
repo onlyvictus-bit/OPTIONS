@@ -1941,7 +1941,7 @@ export class Hub {
     const now = Date.now();
     if (this.tradedState === 'unavailable' && now < this.#tradedRetryAt) return;
     // The window's tag is part of the question: a day and the session that covers the same hours have the same bounds and another answer's name.
-    const base = `${ids.join(',')}|${step}|${period.tag}`, key = `${base}|${from}|${to}`, spacing = Math.min(300_000, Math.max(5_000, 20 * this.#tradedMs));
+    const base = `${ids.join(',')}|${step}|${period.tag}`, key = `${base}|${from}|${to}`, spacing = ids.length === 1 && ids[0]!.startsWith('dhan:') ? 250 : Math.min(300_000, Math.max(5_000, 20 * this.#tradedMs));
     const slid = live && slidOnly(this.#tradedWindow, base, from, to, spacing);
     if ((key === this.#tradedAsked || slid) && !(live && now - this.#tradedAt >= spacing) && !(period.settled && !this.#tradedSettled)) return;
     this.#tradedLoading = true; this.#tradedAsked = key; this.#tradedAt = now; this.#tradedSettled = period.settled; this.#tradedWindow = { base, from, to };

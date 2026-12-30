@@ -1,5 +1,82 @@
 # OPTIONS — finished work and remaining tasks
 
+## Read-only GOLD study update · 30 December 2026 IST
+
+Both local hosts served index-Co5o5iTY.js. Verified GOLD on all three One Chart tabs at three chain updates. The final experimental score was 43.04. The prior interval was blocked by incompatible quotes at 125,000. Validated interval differences, futures depth, option prices and 72 completed ORB rows. Still open are CE/PE book sizes, source clocks, independent confirmation of counter semantics and monetary conversion, non-unit lot support and sustained operation. See the plan for evidence.
+
+## One Chart studies · local update
+
+The shared build index-CO5aTb2u.js connects Momentum, Depth sync and ORB study to the chart source when One Chart is active. Replay chart retains the offline report. Multi-expiry replay reports show nearest-expiry detail and individual scores. Partial depth is labeled. All 79 GEX tests passed. Isolated browser tests passed on both local hosts. Live synchronized books, verified MCX volume units and complete continuous feeds remain unverified.
+
+## Full ORB page in 63863 · 30 December 2026 IST
+
+**VERIFIED locally**. Raw One chart embeds the actual 18108 ORB page in place of both plots. Replay controls and research tabs remain above the desk. Close restores the original raw application. The outer tape, ladder and paper checks still use the synthetic replay. They cannot establish a trade setup for the embedded GOLD chart.
+
+- Build and typechecks passed. 266 focused tests passed. The host suite reproduced the framing refusal and passed after restricting the exception to the ORB iframe. The two served indexes and 98 assets matched the tested builds.
+- Browser fixtures exercised the actual chart controls, GEX modes, levels, theme, collapse, full size, restore, tab changes and seeks. One simulated ORB socket remained across tab changes. The eight CE gates passed at synthetic book 12 and the paper setup cleared at book 11.
+- The restart retained 894 completed GOLD minutes and one unrelated RELIANCE depth archive. The old chart's 620 in-memory GOLD snapshots were unavailable from the held stream at handover and were not restored. A read-only browser on the actual closed session verified the full workspace, held bars, blocked GEX and unavailable depth. Live flow, recovery at market open and exhaustive indicator parity remain unverified.
+- Local evidence under 2026-12-27/re/work/p0f8 includes centre-before.zip, orbdesk-recovery.patch, orbdesk-verified.json, centre-orbfinal.log, centre-servedclosed.log and actual-orb-desk.png / actual-orb-full.png. The replay host uses orbfinal-ui and 18108 uses held2-ui. The hot asset updates did not restart the replay service.
+
+## GOLD continuity checks - 29 December 2026 IST
+
+**PARTIAL**. Only the passive chart on port 18108 was updated. HTML and 49 assets matched the tested build. The handover retained 888 completed bars and one cached archive. A fresh browser tab replayed depth, resumed, then showed 522 retained GOLD observations after reload. Depth observations 10 to 12 shared a millisecond. The initial exact-index assertion failed. Timestamp replay correctly showed the last book at that time, with no separate intra-millisecond seek. At the close the host held 620 observations, including 462 recovered books. Six receipts were quarantined and two gaps remained, one unverified cursor window and one invalid terminal ladder. The host reported Market closed and fresh=false at 23:55:07 IST. Retention is bounded in memory, not durable session storage.
+
+Four TypeScript projects, 266 focused tests and host fixtures passed. A synthetic browser run delivered 3,604 observations in 95 seconds. The chart rolled at 1,200 five-level books with expected volume, seek and resume. Sampled post-GC heap increased from 14.86 to 18.13 MB. Full-session stability remains unverified. One initial unsynchronized comparison differed. A separate timestamp-matched run passed 42 of 42 top-of-book checks.
+
+Twelve distinct captured GOLD chains across two expiries produced 24 expiry cases. Coverage passed for 20 before and 24 after on identical inputs. Independent Python checks repriced fitted legs using the fitted IV and checked signed totals, gross, walls, reported root sign changes and pain. This does not prove quote simultaneity, dealer positions or every possible root. The front expiry ATM spreads did not always fit, so EM was unavailable on the captured screen. No verified aggressor identity or liquidation flags. Footprint, bubbles and absorption remain estimated, OI stress is a proxy. No trade or readiness claim.
+
+## White chart 18108 · 29 December 2026 · PARTIAL
+
+The Indian build uses the existing LiquidityMapperFast chart. Snapshot overlap and chart reconnect recovery passed isolated EQ and derivatives tests. A live read-only GOLD check after the chart-only restart showed 81 retained observations and two gap flags. Ten display comparisons matched top prices, spread, imbalance and microprice. The 49 assets and HTML matched the tested build. Four TypeScript projects and 265 focused tests passed. The host retained 847 candle bars and one cached chart archive.
+
+Volume profile uses native quantities when available. A synthetic 60-unit run displayed delta +48 and estimated absorption marks. The OI stress overlay shows price direction during observed net OI drops. Confirmed forced exits, liquidation prices, aggressor identity and hidden refill remain unavailable. Live GOLD did not establish absorption or forced liquidation. The ring retains 300 observations. Longer history, continuous capture, other live markets and production readiness remain unverified. At 23:26:26 IST the chart had 246 GOLD books and three gaps. Two MCX reads returned 200 but the paired-quote and OI coverage gate withheld GEX.
+
+## ORB feed continuity · 29 December 2026 · PARTIAL
+
+- LIVE VERIFIED on localhost 18108. The earlier trade deadline rejected a GOLD book only 1.78 seconds old because the last trade was 16.02 seconds old. The chart now accepts independently validated current depth in book-only mode, displays the midpoint as a reference, and blocks stale trade inference and guidance. No quote-only candle, trade or volume carry across recovery. The book freshness deadline remains 15 seconds.
+- GOLD sequences 14–18 continued in book-only mode during an idle trade. Sequence 19 recovered. December and January levels in the subsequent two-update browser test matched the paired engine, with 225 strikes per expiry. The first capture had no usable January parity fit. Missing fits still suppress levels.
+- OFFLINE VERIFIED only. Overlapping option reads could produce local HTTP 429. The pending backend shares one in-flight result by instrument and epoch with up to 10 seconds of reuse. A three-reader regression and cancellation, rotation, deadline, failure and disconnect checks passed. Activation requires another approved chart-only restart and a concurrent read check on 18108.
+- Real upstream downtime, unsampled intervening events and sustained production stability remain unqualified. No broker subscription change or order.
+
+## White chart continuity · 29 December 2026 · 21:21 IST · PARTIAL
+
+- VERIFIED on 18108. GEX starts expanded unless collapsed in the same browser tab. During a real stale interval the selected date and 225 strikes remained available. The amber HELD marker identifies a historical picture. Fresh matched data restored the chart automatically. Initial loading needs the first matching pair. The picture clears after five minutes from the last matched chain or on a disconnect or identity failure.
+- Two sampled GOLD updates covered 31 December and 29 January with 450 legs each per expiry. December net GEX changed from -6,355,549.00 to -6,251,552.54 and Zero Gamma from 123,996.13 to 123,998.66. CE and PE walls stayed at 125,000 and 124,000. January net GEX displayed 585,197.77 after the expiry switch. Units are normalized per reported OI per 1% move under the assumed signs.
+- PENDING uninterrupted source delivery, contract-level quote and OI times, execution evidence, and sustained production qualification. Stale snapshots never authorize guidance.
+
+## White chart live check · 29 December 2026 IST · PARTIAL
+
+- VERIFIED at http://127.0.0.1:18108/?feed=orb around 20:54 IST. Two read-only GOLD chain updates, two expiries, 225 strikes each. The 31 December net GEX moved from -13,652,979.61 to -13,667,250.96. Switching to 29 January displayed 826,432.33. Three displayed snapshots matched the calculation output. Independent Python checks using the same fitted IVs confirmed net, gross, walls, reported zero crossings and Max Pain for both chains in both updates.
+- GEX opens the white chart controls. Trading view focuses on candles. Fit GEX shows the level range. Chart views opens the existing research panels. The separate GEX Offline button still opens the offline workspace.
+- PENDING continuous data quality, individual OI and quote times, verified units, classified trades, execution liquidity, costs and historical validation. Decision guide correctly showed BLOCKED. Reported OI and assumed CE positive / PE negative signs apply. The feed showed gaps. Full hour markers, non-MCX live coverage, premium replay parity and full paper functionality remain unverified.
+
+
+## P0F · MCX paired quote verification · 29 December 2026 IST · PARTIAL
+
+The read-only ORB chain returned GOLD future 559933 and two matched expiries with 225 CE/PE pairs each. A stale attempt returned HTTP 409. The successful sample was read at 17:55:49 and 17:55:55 IST. These are separate receipts. The preceding futures book showed 124827 / 124846. Both chain headers showed 124408, outside both parity intervals. Individual leg and OI timestamps are unavailable.
+
+| Expiry | Implied F | Fitted pairs | OI covered | Zero gamma | CE / PE walls |
+|---|---:|---:|---:|---:|---|
+| 2026-12-31 | 124832.50 | 60 | 98.96% | 124814.50 | 125000 / 125000 |
+| 2027-01-29 | 124864.25 | 118 | 100% | 121453.95 | 130000 / 125000 |
+
+Both all-OI max pain levels were 125000. An independent Python numerical check reproduced both crossings within 0.001 and checked price, delta, gamma, daily theta, vega, net, gross and walls. The raw IV model was inside 14 and 43 quoted spreads respectively. The paired model uses those same quotes to fit prices. Its fit count is not independent predictive evidence. One observed disagreement was a last trade well outside the contemporary spread. The upstream reason for the different reference prices is unknown.
+
+The isolated One chart browser checked the live read, model switch, expiries, saved copy and replay. Final file replay also checked same-file reload, resize, clearing an incorrect ID and isolation of simulated supporting records. Typecheck, Vite build, 87 GEX tests and the ORB test script passed. No installed page was replaced. Actual fee reconciliation, OI and fill units, classified executions, absorption, exact exchange-time joins and actionable paper setups remain unverified. No real orders or broker session changes.
+
+## P0F · MCX matched chains · 29 December 2026 IST · PARTIAL
+
+The isolated India build read the existing ORB bridge for GOLD future 559933. In One chart choose Read MCX chain on the existing loopback ORB host. The action takes an independent research snapshot. It does not change subscriptions. The generic equity endpoints reject commodities. The corrected read matches commodity-options to the selected future and calls commodity-chain only for matched expiries. No automatic renewal or deployment is implied.
+
+At 17:35:20 and 17:35:23 IST the two responses supplied 225 CE/PE pairs each. The future reference in both responses was 124725. The actual exchange times are unavailable. Black-76 uses reported IV divided by 100, ACT/365, zero rate and the session close as an expiry proxy. Signed CE positive and PE negative exposure is normalized per reported OI. Contract-to-currency scaling remains unverified.
+
+| Option expiry | IV-covered OI | Net normalized | CE / PE wall | Zero within ±10% | All-OI max pain |
+|---|---:|---:|---|---:|---:|
+| 2026-12-31 | 15189 / 16298 | −6683585.61 | 125000 / 125000 | 124906.32 | 125000 |
+| 2027-01-29 | 802 / 803 | 1160487.38 | 130000 / 125000 | 121350.63 | 125000 |
+
+An independent Python calculation checked prices, delta, gamma, daily theta and vega on 326 positive-IV rows, net, gross, walls, all-OI pain and sign changes on a 2000-interval grid with bisection. Agreement verifies implementation under the stated assumptions only. Just 13 and 46 rows respectively had a model price inside a valid spread. Stress values are withheld elsewhere. Paper guidance remains BLOCKED without per-leg timestamps, verified quantities, charges, executable depth and classified trades. Absorption, continuous synchronization, forward performance and production readiness remain unverified.
+
 ## P0F offline relay checkpoint
 
 PARTIAL overall. Linked offline decision verification passed in the original India application. Typed replay, 150 synthetic options across three expiries and separate CE and PE chart runs exercised all eight paper checks. 77 affected GEX tests passed. A newer premium book now blocks stale guidance. The execution check rejects inconsistent paired quotes under the declared European spot model. Data provenance, provider-side classification, real costs, MCX live valuation and historical performance remain unverified. See GEX-OFFLINE.md.
@@ -223,3 +300,12 @@ Completed tested additions for premium pressure, retests, paper costs, IV horizo
 PASS in the original linked chart with synthetic data. PARTIAL for provider integration. The classifier name, source status, broker reference, contract, quantity, individual charge lines and total are visible under Eight paper checks when matched. Slippage is a separate estimate. No approved real classified tape or broker charge note was supplied. No live activation.
 
 The offline India Vite build and typecheck passed. 82 GEX tests passed. Linked CE and PE simulations each exercised all eight checks, including rejection cases. Independent repricing and microprice checks passed. The synthetic MCX board used three expiries on one future, 25 strikes each. The relay host renewed the selected catalog revision and retired a stale socket in simulation. This does not verify provider entitlement, production renewal, fills or real results.
+
+## Controlled ORB market-data check · 29 December 2026 IST · PARTIAL
+
+Read-only snapshots from the user's existing ORB market bridge reached the original India chart in isolated Chromium. Only the sampled MCX GOLD future 559933, expiry 2027-02-05, five levels, was verified. This supersedes the offline-only status for that path alone. No new broker session, subscription changes, recorder operations, orders, installs or deployment.
+
+- VERIFIED — Four accepted live snapshots in the final run. Independent bid/ask math agreed on spread, imbalance and microprice. The first 15 completed provider minutes gave 125022 to 125449. Three cursor jumps were marked as gaps. No continuous tape claim. Simulated disconnect in the isolated buffer held the guide. It recovered on the first accepted book. Five saved windows from an earlier sample matched in historical ONE-CHART.
+- FAILED — The local expiries action returned HTTP 400 (Select an available MCX future) even though directory search matched the current ID. The bridge report does not establish an exchange or broker rejection. No substitution of another expiry or security.
+- PENDING — Matching chain, CE/PE, basis, live GEX and Greeks, classified trades, absorption, fees, slippage, live premium risk, entitlement, rollover and provider reconnect. Decisions remained BLOCKED. Long-run memory, event completeness and physical GPU qualification remain open.
+- Build and typecheck passed. 84 GEX tests passed in the full local rerun. Python ORB tests passed at 5/20/200 levels with invalid inputs, duplicate handling, clock and reset checks. No production readiness claim.

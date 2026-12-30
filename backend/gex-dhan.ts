@@ -235,9 +235,10 @@ export class RelaySession{
    }
    for(const expiry of this.chains.keys())check(BigInt(frame.asOf)<BigInt(u.settlement[expiry]),'expired series');
    const {id,asOf,bars,completedBar,sequence,synchronizedBooks}=frame;
-   return this.session.push({id,asOf,bars,completedBar,sequence,synchronizedBooks,master:u.master,calendar:u.calendar,segment:u.segment,underlying:u.underlying,
+   const result=this.session.push({id,asOf,bars,completedBar,sequence,synchronizedBooks,master:u.master,calendar:u.calendar,segment:u.segment,underlying:u.underlying,
      spot:{underlying:u.underlying,...price(this.spot.key,this.spot.tick)},future:{key:u.futureKey,...price(u.futureKey,u.futureTick)},
      quotes:[...this.chains.values()].flat()});
+   return {...result,metrics:{...result.metrics,spotKey:this.spot.key}};
  }
 }
 
@@ -274,6 +275,12 @@ export class RelayClient{
    for(const f of feeds)if(f.depth>=20)this.deep.add(f.segment+':'+f.id);
    this.enabled=enabled===true;this.batches=subscriptions(feeds,policy);
  }
+ private fresh(){
+   if(!this.port.authorize()){this.fail(401);return false;}
+   const now=this.port.now();
+   if(!Number.isFinite(now)||now<this.last||now-this.last>=this.policy.staleMs){this.fail(408);return false;}
+   return true;
+ }
  get health(){return {state:this.phase,retryAt:this.retry,depths:this.policy.depths,scope:this.policy.scope,tradeTape:'unavailable'};}
  private fail(status:number){
    const s=this.socket;this.socket=undefined;
@@ -294,7 +301,7 @@ export class RelayClient{
      const books=new RelayBooks(this.feeds,this.policy.skewNs,this.policy.scope);
      const s=this.port.connect();this.socket=s;this.last=now;this.phase='connecting';s.binaryType='arraybuffer';
      s.onopen=()=>{
-       if(s!==this.socket)return;
+       if(s!==this.socket||!this.fresh())return;
        try{for(const batch of this.batches)s.send(JSON.stringify(batch));this.phase='streaming';}catch{this.fail(503);}
      };
      s.onclose=e=>{if(s===this.socket)this.fail(e.code);};
@@ -303,7 +310,7 @@ export class RelayClient{
      s.onmessage=e=>{
        if(s!==this.socket||this.phase!=='streaming')return;
        try{
-         if(!this.port.authorize()){this.fail(401);return;}
+         if(!this.fresh())return;
          const at=this.port.receipt();
          if(e.data==='heartbeat'){this.last=this.port.now();return;}
          // Raw binary frames may contain multiple packets. Numbered relay
@@ -330,12 +337,12 @@ export class RelayClient{
    if(!this.enabled)return false;
    const s=this.socket,now=this.port.now();
    if(!this.enabled||!s||this.phase!=='streaming'||this.pending===s||now<this.chainDue)return false;
-   if(!this.port.authorize()){this.fail(401);return false;}
+   if(!this.fresh())return false;
    this.pending=s;this.chainDue=now+this.policy.chainIntervalMs;
    try{
      const r=await this.port.post(body);
      if(s!==this.socket||this.phase!=='streaming')return false;
-     if(!this.port.authorize()){this.fail(401);return false;}
+     if(!this.fresh())return false;
      if(r.status!==200){this.fail(r.status);return false;}
      accept(r.body,r.clock);return true;
    }catch{if(s===this.socket)this.fail(503);return false;}

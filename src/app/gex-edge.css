@@ -30,7 +30,7 @@
 #gex-dock .board th{position:sticky;top:0;background:#112030}
 #gex-dock .board tr:hover{background:#123043}
 #gex-dock :focus-visible{outline:2px solid var(--cyan)}
-@media(max-width:1100px){#gex-dock .desk{grid-template-columns:1fr 1fr}#gex-dock .centre{grid-column:1/-1;grid-row:1}#gex-dock .cards{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:1100px){#gex-dock .desk{grid-template-columns:var(--left-width,1fr) var(--right-width,1fr)}#gex-dock .centre{grid-column:1/-1;grid-row:1}#gex-dock .cards{grid-template-columns:repeat(2,1fr)}}
 
 
 #gex-dock .centre{display:block;width:100%;height:auto;position:static}
@@ -47,7 +47,7 @@
 #gex-dock .depth-strip article{border-top:2px solid var(--line)}
 #gex-dock .depth-strip article:first-child{border-top-color:var(--cyan)}
 @media(min-width:1101px){
- #gex-dock .desk{grid-template-columns:clamp(200px,14vw,285px) minmax(0,1fr) clamp(270px,18vw,350px)}
+ #gex-dock .desk{grid-template-columns:var(--left-width,clamp(200px,14vw,285px)) minmax(0,1fr) var(--right-width,clamp(270px,18vw,350px))}
  #gex-dock .desk aside{max-height:var(--rail)}
  #gex-dock .ladder{line-height:1.5}
  #gex-dock .depth-strip h3{font-size:clamp(13px,1vw,17px)}
@@ -62,3 +62,37 @@
  #gex-dock .desk,#gex-dock .cards{display:flex;flex-direction:column}
  #gex-dock .centre{order:-1}
 }
+
+#gex-dock .desk.hide-left{--left-width:30px}
+#gex-dock .desk.hide-right{--right-width:30px}
+#gex-dock .side-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;position:sticky;top:-10px;background:#0a1521;z-index:1;padding:4px 0}
+#gex-dock .side-heading h3{margin:0}
+#gex-dock .side-heading button{flex:none;width:26px;height:24px;padding:0;font:18px/1 system-ui;color:var(--cyan)}
+#gex-dock .desk aside.minimized{padding:0;overflow:hidden}
+#gex-dock .minimized>:not(.side-heading),#gex-dock .minimized h3{display:none}
+#gex-dock .minimized .side-heading{height:100%;padding:0}
+#gex-dock .minimized button{display:flex;flex-direction:column;align-items:center;gap:9px;width:100%;height:100%;padding:6px 0;border:0;outline-offset:-3px}
+#gex-dock .side-label{writing-mode:vertical-rl;font:600 12px/1 system-ui;letter-spacing:.05em}
+@media(max-height:900px){#gex-dock .side-heading{top:-6px}}
+@media(max-width:580px){
+ #gex-dock .minimized button{flex-direction:row;padding:4px 9px}
+ #gex-dock .side-label{writing-mode:horizontal-tb}
+}
+
+/* Only the replay host embeds the independent original ORB application. */
+#gex-dock .desk .orb-centre{background:#071d29;padding:0;overflow:hidden;min-width:0}
+#gex-dock .orb-centre nav{margin:0;height:34px;flex-wrap:nowrap;gap:10px;padding:0 6px;white-space:nowrap;overflow:auto;scrollbar-width:thin}
+#gex-dock .orb-centre a{color:#8ae8fc}
+#gex-dock .orb-centre strong{color:#ffc685;font-weight:600}
+#gex-dock .orb-slot{height:var(--orb-height);width:100%}
+#gex-dock .desk .orb-focus{position:fixed;inset:0;z-index:40;border:0;border-radius:0;height:100dvh;width:100%}
+#gex-dock .orb-focus .orb-slot{height:calc(100dvh - 34px)}
+#gex-dock .orb-workspace{transform-origin:top left;border:0;z-index:41;background:#101d2b}
+#gex-dock .orb-workspace[hidden]{display:none}
+#india-nav.orb-source-hidden{display:none!important}
+#gex-dock.orb-only{height:100dvh!important}
+#gex-dock.orb-only>nav{display:none}
+#gex-dock.orb-only>header strong{font-size:13px;color:var(--cyan)}
+#gex-dock:has(.orb-focus){overflow:hidden;z-index:20}
+#gex-dock:has(.orb-workspace){overflow-x:hidden}
+#app.orb-replay-hidden{height:0!important;min-height:0!important;overflow:hidden!important;visibility:hidden;pointer-events:none}

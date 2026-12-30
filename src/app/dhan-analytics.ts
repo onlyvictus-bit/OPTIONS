@@ -1,12 +1,14 @@
 import { t } from './i18n.ts';
-import { FootprintRecorder, type TradeLike } from '../shared/footprint.ts';
+import { LiquidityTracker } from './liquidity-signals.ts';
+import { AbsorptionProfile, largerFirst, peakOf, type AbsorptionGroup, type AbsorptionAnswer } from '../shared/absorption.ts';
+import { FootprintRecorder, binOf, type ProfileAnswer, type TradeLike } from '../shared/footprint.ts';
 import { FlowRecorder, type FlowUpdate } from '../shared/flow.ts';
 import type { Print } from './prints.ts';
 import type { CandleRow, OiBar } from './types.ts';
 
 export interface Observation {
- timestamp:number; gapBefore?:boolean; last_trade_ms?:number; ltp:number; volume:number; oi?:number;
- depth:{buy:{price:number}[];sell:{price:number}[]};
+ timestamp:number; book_only?:boolean; gapBefore?:boolean; last_trade_ms?:number; ltp:number; volume:number; oi?:number;
+ epoch?:number; depth:{buy:{price:number;quantity?:number}[];sell:{price:number;quantity?:number}[]};
 }
 export function period(tf:string):number {
  const m=/^(\d+)([smhd])$/.exec(tf);
@@ -37,6 +39,57 @@ export function evidenceLane(events:readonly ClassifiedTrade[],estimated:boolean
  const cvd=selected.reduce((sum,t)=>sum+(t.side==='buy'?t.amount:-t.amount),0);
  return {fp,cvd,is_estimated:estimated,label:estimated?t('~ Estimated'):t('Observed')};
 }
+// Preserve the upstream notional profile and exact raw sizes separately. Reversing
+// notional at the bin midpoint invents a delta even for equal buy and sell quantities.
+export function nativeProfile(answer:ProfileAnswer,trades:readonly ClassifiedTrade[]):ProfileAnswer {
+ for(const inst of answer.instruments){
+   if(!(inst.step>0)||!inst.rows.length)continue;
+   const amounts=new Map<number,[number,number]>();
+   for(const trade of trades){
+     if(trade.instrumentId!==inst.id||typeof trade.sourceTimestamp!=='number'||typeof trade.price!=='number')continue;
+     const minute=Math.floor(trade.sourceTimestamp/60000)*60000;
+     if(minute<answer.from||minute>=answer.to)continue;
+     const bin=binOf(trade.price,inst.step),pair=amounts.get(bin)??[0,0];
+     pair[trade.side==='buy'?0:1]+=trade.amount;
+     amounts.set(bin,pair);
+   }
+   const sizes=inst.rows.map(([p])=>amounts.get(binOf(p,inst.step)));
+   if(sizes.every((pair):pair is [number,number]=>!!pair))inst.nativeAmounts=sizes;
+ }
+ return answer;
+}
+
+// Reuse the same held-touch rule as the liquidity badge. A mark accounts for
+// only the new interval at confirmation, never the entire overlapping run.
+function sampledAbsorption(rows:Observation[],id:string,tick:number){
+ const tracker=new LiquidityTracker(),groups:AbsorptionGroup[]=[];
+ for(let i=0;i<rows.length;i++){
+   const r=rows[i]!,buy=r.depth.buy[0]!,sell=r.depth.sell[0]!;
+   if(r.gapBefore)tracker.reset();
+   if(r.book_only||!Number.isSafeInteger(buy.quantity)||!Number.isSafeInteger(sell.quantity)||
+      !(buy.quantity!>0&&sell.quantity!>0)||!r.last_trade_ms||Math.abs(r.last_trade_ms-r.timestamp)>3000){
+     tracker.reset();continue;
+   }
+   const hit=tracker.observe({version:1,epoch:r.epoch??0,instrument:id,depth:1,source:'archive',
+     book:{time:r.timestamp,bids:[[buy.price,buy.quantity!]],asks:[[sell.price,sell.quantity!]]},
+     ltp:r.ltp,volume:r.volume,lastTradeMs:r.last_trade_ms,tick});
+   if(!hit.estimated)continue;
+   const value=(r.volume-rows[i-1]!.volume)*hit.level;
+   groups.push({id,price:hit.level,side:hit.direction==='asks'?'buy':'sell',t0:r.timestamp,
+     steps:[[value,value,1,r.timestamp,r.timestamp]]});
+ }
+ return {groups,
+   ask(ids:string[],mins:number[],from:number,to:number,limit:number):AbsorptionAnswer {
+     const idx=ids.indexOf(id),min=mins[idx];
+     const matches=idx<0?[]:groups.filter(g=>g.t0>=from&&g.t0<to&&peakOf(g)>=min).sort(largerFirst);
+     return {groups:matches.slice(0,limit),floors:{},minutes:[],capped:matches.length>limit?[id]:[]};
+   },
+   profile(ids:string[],thresholds:number[],from:number,to:number,step:number){
+     const profile=new AbsorptionProfile(new Map(ids.map((k,i)=>[k,thresholds[i]??null])),from,to,step);
+     for(const g of groups)profile.add(g);
+     return profile.answer();
+   }};
+}
 export function analytics(rows:Observation[],id:string,tick:number,bookClock?:()=>number){
  const now=bookClock??(()=>rows.at(-1)!.timestamp);
  const flow=new FlowRecorder(null,now);
@@ -48,7 +101,7 @@ export function analytics(rows:Observation[],id:string,tick:number,bookClock?:()
  for(let i=1;i<rows.length;i++){
    const a=rows[i-1]!,r=rows[i]!,qty=r.volume-a.volume,price=prices[i]!;
    if(qty<0)throw Error('Cumulative volume reset inside session');
-   if(!qty||r.gapBefore)continue;
+   if(!qty||r.gapBefore||r.book_only||a.book_only)continue;
    const usd=price*qty,t=r.last_trade_ms??r.timestamp;
    const count=(profile.get(price)??0)+qty;
    profile.set(price,count);
@@ -67,23 +120,24 @@ export function analytics(rows:Observation[],id:string,tick:number,bookClock?:()
  const candles=(tf:string,from:number,to:number)=>{
    const bins=new Map<number,CandleRow>(),step=period(tf);
    for(const [i,r] of rows.entries()){
+     if(r.book_only)continue;
      const t=r.last_trade_ms??r.timestamp;
      if(t<from||t>=to)continue;
      const k=Math.floor((t+19800000)/step)*step-19800000,p=prices[i]!;
      const c:CandleRow=bins.get(k)??[k,p,p,p,p,0];
-     c[2]=Math.max(c[2],p);c[3]=Math.min(c[3],p);c[4]=p;c[5]+=i&&!r.gapBefore?r.volume-rows[i-1]!.volume:0;
+     c[2]=Math.max(c[2],p);c[3]=Math.min(c[3],p);c[4]=p;c[5]+=i&&!r.gapBefore&&!rows[i-1]!.book_only?r.volume-rows[i-1]!.volume:0;
      bins.set(k,c);
    }
    return [...bins.values()];
  };
- return {fp,flow,prints,trades,label,is_estimated:true as const,printRows,updates,candles,tick,summary:{volume,cvd,unknown,poc,vwap:volume?total/volume:null}};
+ return {fp,flow,prints,trades,absorption:sampledAbsorption(rows,id,tick),label,is_estimated:true as const,printRows,updates,candles,tick,summary:{volume,cvd,unknown,poc,vwap:volume?total/volume:null}};
 }
 
 export function oiBars(rows:Observation[],tf:string,from:number,to:number):OiBar[]{
  const step=period(tf),bars=new Map<number,OiBar>();
  for(const row of rows){
    const oi=row.oi,t=row.timestamp;
-   if(oi===undefined||!Number.isSafeInteger(oi)||oi<0||t<from||t>=to)continue;
+   if(row.book_only||oi===undefined||!Number.isSafeInteger(oi)||oi<0||t<from||t>=to)continue;
    const start=Math.floor((t+19800000)/step)*step-19800000;
    const bar:OiBar=bars.get(start)??[start,oi,oi,oi,oi];
    bar[2]=Math.max(bar[2],oi);bar[3]=Math.min(bar[3],oi);bar[4]=oi;
