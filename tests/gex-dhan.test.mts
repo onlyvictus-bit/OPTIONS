@@ -20,6 +20,15 @@ test('connection scope, atomic separate sides, gap invalidates all, no stale sid
  const blank=new RelayBooks([a],2n,'unknown');
  blank.push(x,1n);assert.throws(()=>blank.push(z,4n),/skew/);
 });
+test('Dhan FullDepth is NSE-only even with a permissive relay depth list',()=>{
+ for(const [name,segment] of [['MCX_COMM',5],['BSE_FNO',8],['NSE_FNO',5]] as const){
+   const feed={...a,name,segment,key:name+':10'};
+   assert.throws(()=>subscriptions([feed],{depths:[20],batch:1,total:1}),/depth/i);
+   const raw=side(10,41,100);raw[3]=segment;
+   assert.throws(()=>decodeMarket(raw,feed),/depth/i);
+ }
+});
+
 test('5-level sparse full packet preserves tick identity, rejects malformed and off-grid',()=>{
  const x=Buffer.alloc(162);x[0]=8;x.writeUInt16LE(162,1);x[3]=2;x.writeUInt32LE(10,4);
  x.writeFloatLE(100.05,8);x.writeUInt32LE(3,62);x.writeUInt32LE(2,66);x.writeFloatLE(100,74);x.writeFloatLE(100.05,78);
@@ -122,7 +131,7 @@ test('no stale master roll, missing leg, ambiguous strike, future OI or 200-row 
  x.writeUInt32LE(1,8);assert.equal(decodeMarket(x,{...a,depth:200}).bids.length,1);
 });
 
-import {classifiedTape,decisionEvidence} from '../backend/gex-paper.ts';
+import {classifiedTape,decisionEvidence,estimateDhanRoundTrip} from '../backend/gex-paper.ts';
 import {setupChecks,completedATR} from '../src/app/gex-cockpit-model.ts';
 const trade={id:'A',side:'buy',qty:50,price:1002,exchange:'90',received:'91',key:fut.key,source:'classified',sequence:'1'};
 test('classified tape rejects conflicts, estimates, gaps and future leakage, preserves distinct trades',()=>{
@@ -144,6 +153,26 @@ test('completed ORB checks distinguish failure, retest, missing context and time
 });
 
 import {paperGates,flowWindow,pairedRefill} from '../src/app/gex-cockpit-model.ts';
+const tariff={source:'synthetic schedule',segment:'MCX_COMM',validFrom:String(open),validUntil:String(open+300000000000n),
+ brokeragePaise:2000,exchangePpm:418,sebiPpm:1,otherPpm:0,sellTaxPpm:500,buyStampPpm:30,gstPpm:180000};
+test('dated paper charges and immediate unwind walk both sides without assuming fills',()=>{
+ const book={key:'MCX_COMM:123',tick:.05,received:String(open),asks:[[10,2],[10.05,1]],bids:[[9.95,1],[9.9,2]]};
+ const estimate=(b=book,t=tariff,at=String(open),qty=3)=>estimateDhanRoundTrip(b,t,at,'100',qty,100);
+ const r=estimate();
+ assert.equal(r.entry,3005);assert.equal(r.exit,2975);
+ assert.equal(r.slippage,15);assert.equal(r.spread,15);
+ assert.equal(r.entryFees,25.09);assert.equal(r.exitFees,26.06); // 20 + 1.24 + 3.82 + 1 sell tax
+ assert.equal(r.totalCost,81.15);
+ assert.throws(()=>estimate({...book,asks:[[10,4294967296]]}));
+ assert.throws(()=>estimate({...book,asks:[[10,1],[10.05,2]],bids:[[9.95,3]]},tariff,String(open),0));
+ assert.throws(()=>estimate({...book,received:String(open-1n)},{...tariff,validFrom:String(open)}));
+ assert.throws(()=>estimate(book,{...tariff,source:'   '}));
+ for(const bad of [{key:'NSE_FNO:123'},{bids:[[10,4]]},{bids:[[9.95,1],[9.95,3]]},{asks:[[10.01,3]]},
+   {asks:[[10,1]]},{received:String(open+1n)},{received:String(open-101n)}])assert.throws(()=>estimate({...book,...bad}));
+ for(const bad of [{source:''},{sellTaxPpm:NaN},{validUntil:String(open-1n)},{validFrom:String(open+1n)}])
+   assert.throws(()=>estimate(book,{...tariff,...bad}));
+ assert.throws(()=>estimate(book,tariff,String(open),4));
+});
 test('independent paper gates need linked tape, both book sides, dated costs and mature held-out comparisons',()=>{
  const now=String(open),end=String(open+300000000000n),before=String(open-100n),key='NSE_FNO:22';
  const option={key,right:'CE' as const,expiry:day,settlement:String(open+86400000000000n),strike:1000,
@@ -171,6 +200,12 @@ test('independent paper gates need linked tape, both book sides, dated costs and
  const result=decisionEvidence(input,e);
  assert.equal(paperGates({...result,healthy:true,room:true,environment:true,side:'CE',trap:false}).state,'CE PAPER SETUP',JSON.stringify(result.notes));
  assert.equal(result.maximumLoss,110.75);
+ const priced={...e,execution:{...e.execution,tariff:{...tariff,segment:'NSE_FNO'}}};
+ const expensive=decisionEvidence(input,priced);
+ assert.equal(expensive.risk,false);
+ assert.ok(expensive.notes.some(s=>s.includes('tariff')));
+ const small={...priced,execution:{...priced.execution,tariff:{...priced.execution.tariff,brokeragePaise:10}}};
+ assert.equal(decisionEvidence(input,small).risk,true);
  assert.ok(result.plan);
  assert.equal(result.plan.key,result.selected?.key);
  assert.equal(result.plan.request.spotStop,input.stop);
@@ -183,6 +218,10 @@ test('independent paper gates need linked tape, both book sides, dated costs and
  assert.equal(decisionEvidence(input,{...e,epoch:'2'}).flow,false);
  assert.equal(decisionEvidence(input,{...e,execution:{...e.execution,maxDebit:10}}).risk,false);
  assert.equal(decisionEvidence(input,{...e,tape:{...e.tape,through:before}}).flow,false);
+ const repeated=records.map(r=>({...r,inputHash:'reused'}));
+ assert.equal(decisionEvidence(input,{...e,research:{...e.research,records:repeated}}).history,false);
+ const wrongSide=records.map(r=>r.id==='3'&&r.strategy==='ORB'?{...r,right:'PE'}:r);
+ assert.equal(decisionEvidence(input,{...e,research:{...e.research,records:wrongSide}}).history,false);
  records[5].end=now;assert.equal(decisionEvidence(input,e).history,false);
  input.books[1].bids[0][1]=1;assert.equal(decisionEvidence(input,e).contract,false);
 });
@@ -336,13 +375,53 @@ test('source digest comes from independent host pin, including charges and quant
  await assert.rejects(verifiedCopy(raw+' ',pin));
  await assert.rejects(verifiedCopy(raw,''));
 });
-test('MCX future chain requires declared future, unit, quote and calendar',()=>{
+test('MCX future chain requires declared future, unit, quote and calendar',async()=>{
  const {u,replies}=fixture();u.segment='MCX_COMM';u.futureKey='MCX_COMM:999';
  u.contracts=u.contracts.filter(c=>c.extension.expiry===day);
  for(const {instrument:i,extension:e} of u.contracts){i.segment=u.segment;i.key=e.key=u.segment+':'+i.native_id;}
  const data={u,expiry:day,future:{key:u.futureKey,price:1000,observed:String(open),available:String(open)},at:open,
    reply:replies.get(day),stamp,ivUnit:'percent' as const,rate:.05,unit:'grams',contractSize:1000,quotationSize:10};
  const a=mcxSnapshot(data);
+ assert.equal(a.series[0].audit[0].last,'Unknown','a chain timestamp is not an individual trade');
+ const q=Buffer.alloc(162);q[0]=8;q.writeUInt16LE(162,1);q[3]=5;q.writeUInt32LE(100,4);
+ q.writeFloatLE(2,8);q.writeUInt32LE(Number(open/1000000000n),14);
+ q.writeUInt32LE(3,62);q.writeUInt32LE(2,66);q.writeFloatLE(2,74);q.writeFloatLE(2.05,78);
+ const feed={segment:5,name:'MCX_COMM',id:100,key:'MCX_COMM:100',tick:.05,depth:5 as const};
+ const packet=new RelayBooks([feed],1n,'unknown').push(q,open)[0];
+ const linked=mcxSnapshot({...data,books:[packet]}).series[0].audit;
+ assert.equal(linked[0].last,'09:15:00.000');
+ assert.equal(linked[0].book?.bids[0][1],3);
+ const priorDay={...packet,lastTradeSeconds:packet.lastTradeSeconds!-86400};
+ assert.match(mcxSnapshot({...data,books:[priorDay]}).series[0].audit[0].last,/^2025-12-29 /);
+ const revised=mcxSnapshot({...data,contractSize:100});
+ assert.equal(revised.factor,10);
+ assert.ok(Math.abs(revised.series[0].audit[0].gex!*10-a.series[0].audit[0].gex!)<1e-6);
+ assert.throws(()=>mcxSnapshot({...data,u:{...u,oiUnit:'units' as const}}));
+ assert.equal(linked[1].last,'Unknown');
+ const future={...feed,depth:0 as const,key:u.futureKey,id:999};
+ const put={...feed,key:'MCX_COMM:101',id:101};
+ const pe=Buffer.from(q);pe.writeUInt32LE(101,4);pe.writeUInt32LE(Number(open/1000000000n)-1,14);
+ const socket:any={send(){},close(){}};
+ const port={authorize:()=>true,now:()=>10,receipt:()=>open,connect:()=>socket,
+   post:async()=>({status:200,body:data.reply,clock:stamp})};
+ const policy={depths:[0,5],batch:2,total:3,scope:'unknown' as const,skewNs:100n,staleMs:100,retryMs:5,capMs:20,chainIntervalMs:3};
+ const market={...u,settlement:{[day]:u.settlement[day]}};
+ const relay=new DatedRelay({market,port,policy,catalog:()=>[{available:open,validFrom:open,validUntil:BigInt(u.close),series:[market]}],
+   bind:()=>({feeds:[future,feed,put],underlying:future,ivUnit:'percent',commodity:{unit:'grams',rate:.05,contractSize:1000,quotationSize:10}})},true);
+ await relay.poll(open);socket.onopen();
+ socket.onmessage({data:Buffer.concat([ticker(future,1000),q,pe])});
+ await relay.poll(open);
+ const copy=JSON.parse(await relay.publish({id:'mcx',asOf:String(open),bars:[]}));
+ const legs=mcxSnapshot({...data,books:copy.data[0].books}).series[0].audit;
+ assert.deepEqual(legs.slice(0,3).map(x=>x.last),['09:15:00.000','09:14:59.000','Unknown']);
+ assert.equal(legs[1].book?.asks[0][1],2);
+ relay.stop();await assert.rejects(relay.publish({id:'stopped',asOf:String(open),bars:[]}));
+ for(const bad of [{received:open+1n},{key:'MCX_COMM:7777'},{lastTradeSeconds:packet.lastTradeSeconds!+1},
+    {tick:.1},{bids:[[39,3,0] as [number,number,number]]}])
+   assert.throws(()=>mcxSnapshot({...data,books:[{...packet,...bad}]}));
+ assert.throws(()=>mcxSnapshot({...data,books:[packet,packet]}));
+ assert.throws(()=>mcxSnapshot({...data,quotationSize:3}));
+ assert.throws(()=>mcxSnapshot({...data,u:{...u,unitSource:' '}}));
  assert.equal(a.factor,100);assert.equal(a.series[0].audit.length,50);
  assert.ok(a.series[0].levels);assert.equal(a.series[0].audit[0].iv,.16);
  assert.throws(()=>mcxSnapshot({...data,future:{...data.future,key:'MCX_COMM:998'}}));
@@ -421,6 +500,21 @@ test('late heartbeat, delayed open and revoked subscription cannot revive a sile
 });
 
 import {analytics} from '../src/app/dhan-analytics.ts';
+test('inferred prints and candles never span epoch changes, reversed trade clocks or future timestamps',()=>{
+ const row=(timestamp:number,volume:number,epoch:number,trade=timestamp)=>({timestamp,volume,epoch,ltp:100,
+   depth:{buy:[{price:99}],sell:[{price:100}]},last_trade_ms:trade});
+ for(const rows of [[row(1000,10,1),row(2000,20,2)],[row(1000,10,1),row(2000,2,2)],
+   [row(1000,10,1),row(2000,11,1,999)],[row(1000,10,1),row(2000,11,1,2001)]]){
+   const result=analytics(rows,'test',1);
+   assert.equal(result.summary.volume,0);
+   assert.equal(result.prints.length,0);
+   assert.equal(result.candles('1m',0,Infinity)[0][5],0);
+ }
+ const r=analytics([row(1000,10,1),row(2000,11,1)],'test',1);
+ assert.equal(r.trades[0].is_estimated,true);
+ assert.equal(r.summary.volume,1);
+});
+
 test('book-only rows never generate tape, flow, or candles, and recovery rebases volume',()=>{
  const row=(timestamp:number,volume:number,book_only=false)=>({timestamp,volume,book_only,ltp:100,
    depth:{buy:[{price:99}],sell:[{price:100}]},last_trade_ms:book_only?1000:timestamp});

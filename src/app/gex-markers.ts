@@ -96,26 +96,26 @@ async function checksum(value:string){
 }
 export async function saveMarker(scope:string,at:number,body:string|null){
  const db=await markerDatabase();
- const hash=body===null?null:await checksum(JSON.stringify([scope,at,body]));
+ const hash=await checksum(JSON.stringify([scope,at,body]));
  await new Promise<void>((resolve,reject)=>{
    const tx=db.transaction('samples','readwrite'),store=tx.objectStore('samples');
    tx.oncomplete=()=>resolve();
    tx.onabort=()=>reject(tx.error);
-   if(body===null)store.delete(IDBKeyRange.bound([scope,0],[scope,at]));
-   else store.put({scope,at,body,hash});
+   // A missing observation ends the preceding sample without erasing valid history.
+   store.put({scope,at,body,hash});
    const prune=store.index('time').openKeyCursor(IDBKeyRange.upperBound(at-horizon));
    prune.onsuccess=()=>{const cursor=prune.result;if(cursor){store.delete(cursor.primaryKey);cursor.continue();}};
  });
 }
 export async function loadMarkers(scope:string,at:number){
  const db=await markerDatabase();
- const rows=await new Promise<{at:number;body:string;hash:string}[]>((resolve,reject)=>{
+ const rows=await new Promise<{at:number;body:string|null;hash:string}[]>((resolve,reject)=>{
    const q=db.transaction('samples').objectStore('samples')
      .getAll(IDBKeyRange.bound([scope,at-horizon],[scope,at],true,true),740);
    q.onsuccess=()=>resolve(q.result);
    q.onerror=()=>reject(q.error);
  });
- const valid=await Promise.all(rows.map(async r=>Number.isSafeInteger(r.at)&&typeof r.body==='string'&&
+ const valid=await Promise.all(rows.map(async r=>Number.isSafeInteger(r.at)&&(r.body===null||typeof r.body==='string')&&
    r.hash===await checksum(JSON.stringify([scope,r.at,r.body]))));
- return rows.filter((_,i)=>valid[i]);
+ return rows.map((r,i)=>valid[i]?r:{at:r.at,body:null});
 }

@@ -465,7 +465,7 @@ def commodity_copy(read,expected):
     rows.append(dict(received_at=r['received_at'],at=at,contracts=legs,options=c))
  after=context()
  require(after[:3]==(generation,stream,session) and after[4]>=cursor,'Stream reset during read')
- return dict(schema='orb-mcx-v1',symbol=i['symbol'],id=i['security_id'],future=i['expiry'],
+ return dict(schema='orb-mcx-v1',generation=generation,symbol=i['symbol'],id=i['security_id'],future=i['expiry'],
              closeMinute=session['window'][1],at=clock(),matched=matched,series=rows)
 
 def read_commodity(expected):
@@ -497,7 +497,15 @@ def bridge_read(task,actions):
               const r=await fetch(url,{method:'POST',body:JSON.stringify(body),credentials:'omit',
                 cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(20000),
                 headers:{'Content-Type':'application/json','X-Trade-Vision':'market-data'}});
-              if(!r.ok)throw Error('Bridge refused read');
+              if(!r.ok){
+                if(body.kind!=='commodity-depth'||!url.endsWith('/context'))throw Error('Bridge refused read');
+                const err=await r.json().catch(()=>null);
+                const message=err?.detail??err?.error?.message??err?.message??err?.error;
+                const reasons=new Map([['Select one market check.','unsupported'],
+                  ['Commodity session changed.','expired'],['Unlinked contract.','expired'],
+                  ['Quote cooldown.','cooldown'],['Invalid commodity quote batch.','invalid']]);
+                return {refusal:r.status===429?'cooldown':reasons.get(message)??'refused'};
+              }
               const x=await r.json();return x.data??x;
             }''',[market+action,body])
         return task(read)
@@ -539,6 +547,57 @@ async def commodity_snapshot(request:Request):
     if code!=200:raise HTTPException(code,value)
     raise HTTPException(409,'Selection changed')
  return value
+
+def matches_depth(chain,q):
+ if not isinstance(q,dict) or set(q)!={'symbol','future','expiry','strike','ce','pe','chainAt'}:return False
+ if (chain['id']!=q['future'] or chain['at']!=q['chainAt'] or chain['symbol']!=q['symbol']
+     or type(q['strike']) not in (int,float) or not 0<q['strike']<2**53 or not whole(q['chainAt'])):return False
+ legs=[(x['side'],x['security_id']) for s in chain['series'] if s['options']['expiry']==q['expiry']
+       for x in s['options']['contracts'] if x['strike']==q['strike'] and x['contract_verified'] is True]
+ return len(legs)==2 and ('CALL',q['ce']) in legs and ('PUT',q['pe']) in legs and q['ce']!=q['pe']
+
+def read_option_depth(q,generation):
+ body={k:v for k,v in q.items() if k!='chainAt'}
+ def pull(read):
+    batch=read('context',dict(body,kind='commodity-depth',generation=generation))
+    if 'refusal' in batch:
+        code,reason={'unsupported':(501,'Relay lacks commodity depth'),
+                     'expired':(409,'Contract mapping changed'),
+                     'cooldown':(429,'Quote cooldown'),
+                     'invalid':(502,'Invalid quote batch')}.get(batch['refusal'],(502,'Relay declined depth'))
+        raise HTTPException(code,reason)
+    require(batch['generation']==generation and set(batch['books'])=={q['ce'],q['pe'],q['future']})
+    require(whole(batch['received_at_ms']))
+    return dict(q,received_at_ms=batch['received_at_ms'],books=batch['books'])
+ return bridge_read(pull,('context',))
+
+depth_read_lock=threading.Lock()
+@app.post('/orb-option-depth')
+async def option_depth(request:Request):
+ if request.headers.get('origin')!=ORIGIN or request.headers.get('x-mapper')!='depth-read':
+    raise HTTPException(403)
+ try:
+    if not 0<int(request.headers.get('content-length',0))<=1024:raise ValueError
+    q=await request.json()
+ except (ValueError,TypeError):raise HTTPException(400,'Invalid depth selection')
+ task=buf.chain_task
+ def ready():
+    return (task is not None and task is buf.chain_task and task.done() and not task.cancelled()
+            and buf.chain_key==(buf.epoch,identity(buf.selection or {})) and 'frame' in buf.view(clock()))
+ if not ready():raise HTTPException(409,'No fresh linked chain')
+ code,chain=task.result()
+ if code!=200 or not matches_depth(chain,q) or not 0<=clock()-chain['at']<=60000:
+    raise HTTPException(409,'Invalid or expired pair')
+ if not depth_read_lock.acquire(False):raise HTTPException(429)
+ def run():
+    try:return read_option_depth(q,chain['generation'])
+    finally:depth_read_lock.release()
+ try:result=await asyncio.to_thread(run)
+ except HTTPException:raise
+ except Exception:raise HTTPException(503,'Option depth unavailable')
+ if not ready() or not chain['at']<=result['received_at_ms']<=clock() or clock()-chain['at']>60000 or not current_stamp(result['received_at_ms'],clock()):
+    raise HTTPException(409,'Option quotes changed or stale')
+ return result
 
 browser_lock=threading.Lock()
 retry_at=0

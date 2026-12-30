@@ -19,7 +19,11 @@ function ticks(price:number,tick:number,single=false){
 function bookValid(b:Update){
  check(b.bids.length&&b.asks.length&&b.bids[0][0]<b.asks[0][0],'empty or crossed depth');
 }
+function checkDepth(f:Feed){
+ if(f.depth>=20)check(f.segment===1&&f.name==='NSE_EQ'||f.segment===2&&f.name==='NSE_FNO','unsupported Dhan full depth segment');
+}
 export function decodeMarket(bytes:Uint8Array,f:Feed):Update{
+ checkDepth(f);
  const v=view(bytes),deep=f.depth>=20,len=v.byteLength;
  check(len>=8&&v.getUint16(deep?0:1,true)===len&&v.getUint8(3)===f.segment&&v.getUint32(4,true)===f.id,'packet length or identity');
  const kind=v.getUint8(deep?2:0),out:Update={key:f.key,tick:f.tick,bids:[],asks:[]};
@@ -60,6 +64,7 @@ export function subscriptions(feeds:Feed[],limits:Limits){
  const seen=new Map<string,Feed>(),groups=new Map<number,Feed[]>();
  check([limits.batch,limits.total].every(x=>Number.isSafeInteger(x)&&x>0),'invalid subscription policy');
  for(const f of feeds){
+   checkDepth(f);
    check(limits.depths.includes(f.depth)&&[0,5,20,200].includes(f.depth)&&Number.isSafeInteger(f.id)&&f.id>0&&f.id<=0xffffffff&&
      Number.isInteger(f.segment)&&f.segment>=0&&f.segment<256&&f.name.trim()&&f.key===f.name+':'+f.id&&Number.isFinite(f.tick)&&f.tick>0,'entitlement or identity');
    const key=f.segment+':'+f.id,prior=seen.get(key);
@@ -86,7 +91,7 @@ export class RelayBooks{
  constructor(feeds:Feed[],skew:bigint,scope:Scope){
    check(skew>0n&&['connection','instrument','channel','unknown','none'].includes(scope),'clock or scope');
    this.skew=skew;this.scope=scope;
-   for(const f of feeds)this.feeds.set(f.segment+':'+f.id,f);
+   for(const f of feeds){checkDepth(f);this.feeds.set(f.segment+':'+f.id,f);}
  }
  push(x:Uint8Array,at:bigint,sequence:bigint|null=null,channel=''):Event[]{
    check(!this.broken,'recovery required');
@@ -172,6 +177,13 @@ export function listedSeries(u:Universe,expiry:string,spot:number,at:bigint){
 }
 
 type Event=Update&{received:bigint;firstReceipt:bigint};
+function tradeClock(e:Event,prior?:Event){
+ const t=e.lastTradeSeconds;
+ if(t===undefined)return;
+ check(Number.isSafeInteger(t)&&t>0&&BigInt(t)*1000000000n<=e.received&&
+   (!prior?.lastTradeSeconds||prior.lastTradeSeconds<=t),'invalid last trade clock');
+ return t;
+}
 export class RelaySession{
  private expectedTicks=new Map<string,number>();
  private depth=new Map<string,Event>();
@@ -196,6 +208,7 @@ export class RelaySession{
  update(e:Event){
    check(this.expectedTicks.get(e.key)===e.tick,'unrelated instrument or tick revision');
    if(e.previousCloseTicks!==undefined)return;
+   tradeClock(e,this.depth.get(e.key));
    if(e.bids.length&&e.asks.length){
      const prior=this.depth.get(e.key);
      check(!prior||e.received>=prior.received,'depth regression');
@@ -224,10 +237,12 @@ export class RelaySession{
    };
    // Only join provider depth when a matching validated Phase 3 projection
    // exists. Preserve the original raw projection for the downstream chart.
+   const tradeSeconds:Record<string,number>={};
    for(const line of frame.synchronizedBooks??[]){
      const p=readProjection(line),book=this.depth.get(p.market);
-     check(book&&book.received===p.received_ns&&book.bids.length===p.display_bids&&book.asks.length===p.display_asks&&
+     check(book&&book.received<=BigInt(frame.asOf)&&book.received===p.received_ns&&book.bids.length===p.display_bids&&book.asks.length===p.display_asks&&
        BigInt(frame.asOf)-book.firstReceipt<=BigInt(u.maxQuoteAge),'unmatched relay depth');
+     if(book.lastTradeSeconds)tradeSeconds[p.market]=book.lastTradeSeconds;
      for(const [i,r] of p.rows.entries()){
        const row=i<p.saved_bids?book.bids[i]:book.asks[i-p.saved_bids];
        check(row&&BigInt(row[0])===r.px_ticks&&BigInt(row[1])===r.qty&&row[2]===r.orders,'projection mismatch');
@@ -238,7 +253,7 @@ export class RelaySession{
    const result=this.session.push({id,asOf,bars,completedBar,sequence,synchronizedBooks,master:u.master,calendar:u.calendar,segment:u.segment,underlying:u.underlying,
      spot:{underlying:u.underlying,...price(this.spot.key,this.spot.tick)},future:{key:u.futureKey,...price(u.futureKey,u.futureTick)},
      quotes:[...this.chains.values()].flat()});
-   return {...result,metrics:{...result.metrics,spotKey:this.spot.key}};
+   return {...result,metrics:{...result.metrics,spotKey:this.spot.key,tradeSeconds}};
  }
 }
 
@@ -407,7 +422,7 @@ async function digest(raw:string){
  return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
 }
 
-type Commodity={u:Universe;expiry:string;future:Frame['future'];at:bigint;reply:ChainReply;stamp:Stamp;
+type Commodity={books?:readonly Event[];u:Universe;expiry:string;future:Frame['future'];at:bigint;reply:ChainReply;stamp:Stamp;
  ivUnit:'percent'|'decimal';rate:number;unit:string;contractSize:number;quotationSize:number};
 // A single series is bound to the futures contract declared by its master.
 // The relay supplies IV, so bid/ask mid is for audit only, never an execution.
@@ -429,6 +444,8 @@ export function mcxSnapshot(d:Commodity){
  const time=Number(end-at)/31536000000000000,ms=Number(at/1000000n);
  const ist=(n:bigint)=>new Date(Number(n/1000000n)+19800000).toISOString();
  let oi=0,used=0;
+ const depth=new Map((d.books??[]).map(b=>[b.key,b]));
+ check(depth.size===(d.books?.length??0),'duplicate option depth');
  const audit=series.map(({key,right,strike,tick},i)=>{
    const q=quotes[i],contracts=Number(q.oi),units=contracts*factor;
    oi+=contracts;
@@ -437,11 +454,35 @@ export function mcxSnapshot(d:Commodity){
    const gex=iv===null?null:black76(f.price,strike,iv,time,right,rate).gamma*f.price*f.price*.01*units*(right==='CE'?1:-1);
    check(gex===null||Number.isFinite(gex),'invalid exposure');
    used+=contracts;
-   return {key,right,strike,contracts,units,price,iv,gex,last:ist(BigInt(stamp.observed)).slice(11,23),reason:contracts?'quoted IV':'no OI'};
+   const b=depth.get(key);
+   let last='Unknown',book;
+   if(b){
+     depth.delete(key);
+     check([b.firstReceipt,b.received].every(t=>(typeof t==='bigint'||typeof t==='string')&&/^[1-9]\d{0,18}$/.test(String(t))),'invalid book receipt');
+     const receipt=BigInt(b.received);
+     check(b.tick===tick&&receipt===BigInt(b.firstReceipt)&&fresh(String(receipt),u.maxQuoteAge)&&
+       b.bids[0]?.[0]===ticks(q.bid,tick)&&b.asks[0]?.[0]===ticks(q.ask,tick),'unmatched MCX depth');
+     const side=(rows:Row[],dir:number)=>{
+       check(rows.length<=5,'invalid MCX depth');
+       return rows.map(([px,size,n],j):[number,number]=>{
+         check(Number.isSafeInteger(px)&&px>0&&Number.isSafeInteger(size)&&size>0&&size<=0xffffffff&&
+           Number.isSafeInteger(n)&&n>=0&&n<=65535&&(!j||dir*(px-rows[j-1][0])>0),'invalid MCX level');
+         return [px*tick,size];
+       });
+     };
+     const seconds=tradeClock({...b,received:receipt});
+     if(seconds){
+       const time=ist(BigInt(seconds)*1000000000n);
+       last=time.slice(0,10)===u.day?time.slice(11,23):time.slice(0,23).replace('T',' ');
+     }
+     book={received:String(receipt),lastTradeSeconds:seconds,bids:side(b.bids,-1),asks:side(b.asks,1)};
+   }
+   return {key,right,strike,contracts,units,price,iv,gex,last,book,reason:contracts?'quoted IV':'no OI'};
  });
+ check(!depth.size,'unrelated MCX depth');
  const legs=audit.flatMap(x=>x.iv===null?[]:[{...x,expiry,time,iv:x.iv}]);
  const levels=legs.some(l=>l.right==='CE')&&legs.some(l=>l.right==='PE')?summarizeFuture(u.underlying,u.master,ms,f.price,rate,legs):null;
- return {symbol:u.underlying,unit,rate,at:ms,source:u.master,factor,age:Number(u.maxQuoteAge)/1e9,
+ return {symbol:u.underlying,unit,unitSource:u.unitSource,rate,at:ms,source:u.master,factor,age:Number(u.maxQuoteAge)/1e9,
    series:[{expiry,future:f.key,price:f.price,clock:ist(end).slice(11,16),coverage:oi?used/oi:0,used,oi,audit,levels}]};
 }
 
@@ -449,7 +490,7 @@ export function mcxBoard(slices:Commodity[]){
  check(slices.length&&new Set(slices.map(s=>s.expiry)).size===slices.length,'empty or repeated expiry');
  const [first,...more]=slices.map(mcxSnapshot);
  for(const x of more){
-   check(x.symbol===first.symbol&&x.source===first.source&&x.unit===first.unit&&x.factor===first.factor&&
+   check(x.symbol===first.symbol&&x.source===first.source&&x.unitSource===first.unitSource&&x.unit===first.unit&&x.factor===first.factor&&
      x.rate===first.rate&&x.at===first.at&&x.age===first.age&&x.series[0].future===first.series[0].future&&
      x.series[0].price===first.series[0].price,'mixed MCX board');
    first.series.push(...x.series);
@@ -493,6 +534,7 @@ export class DatedRelay{
  private last=0n;
  private session?:RelaySession;
  private publisher?:ChartPublisher;
+ private optionBooks=new Map<string,Event>();
  private commodity=new Map<string,Commodity>();
  private dates:string[]=[];
  private cursor=0;
@@ -502,7 +544,7 @@ export class DatedRelay{
  get state(){return this.locked?'locked':this.client?.health.state??'disabled';}
  private clear(){
    this.generation++;this.client?.stop();this.client=undefined;this.key='';this.session=undefined;
-   this.publisher=undefined;this.commodity.clear();this.cursor=0;
+   this.publisher=undefined;this.optionBooks.clear();this.commodity.clear();this.cursor=0;
  }
  stop(){this.enabled=false;this.clear();}
  async poll(at:bigint){
@@ -524,12 +566,17 @@ export class DatedRelay{
        this.binding=b;this.session=session;this.publisher=session?new ChartPublisher(u):undefined;
        this.client=new RelayClient(h.port,b.feeds,h.policy,e=>{
          if(session)session.update(e);
-         else if(e.key===u.futureKey&&e.previousCloseTicks===undefined){
+         else if(e.key!==u.futureKey&&e.bids.length&&e.asks.length){
+           const prior=this.optionBooks.get(e.key);
+           tradeClock(e,prior);
+           check(!prior||prior.received<=e.received,'option depth regression');
+           this.optionBooks.set(e.key,e);
+         }else if(e.key===u.futureKey&&e.previousCloseTicks===undefined){
            check(e.lastTicks&&e.lastTradeSeconds,'unpriced future');
            check(!this.forward||BigInt(e.lastTradeSeconds)*1000000000n>=BigInt(this.forward.observed)&&e.received>=BigInt(this.forward.available),'future regression');
            this.forward={key:e.key,price:e.lastTicks*e.tick,available:String(e.received),observed:String(BigInt(e.lastTradeSeconds)*1000000000n)};
          }
-       },()=>{this.generation++;session?.invalidate();this.forward=undefined;this.commodity.clear();this.cursor=0;},true);
+       },()=>{this.generation++;session?.invalidate();this.forward=undefined;this.optionBooks.clear();this.commodity.clear();this.cursor=0;},true);
        this.key=key;this.dates=dates;
      }
      const c=this.client!,b=this.binding!,expiry=dates[this.cursor%dates.length];
@@ -553,7 +600,14 @@ export class DatedRelay{
    check(this.client?.health.state==='streaming'&&this.host.port.authorize()&&BigInt(frame.asOf)===this.last,'closed relay or clock');
    if(!this.session){
      check(this.forward&&this.dates.every(d=>this.commodity.has(d)),'incomplete futures series');
-     const data=this.dates.map(d=>({...this.commodity.get(d)!,at:this.last,future:this.forward!}));
+     const data=this.dates.map(d=>{
+       const slice=this.commodity.get(d)!;
+       const books=slice.u.contracts.flatMap(({extension:x})=>{
+         const b=this.optionBooks.get(x.key);
+         return x.expiry===d&&b&&this.last-b.firstReceipt<=BigInt(slice.u.maxQuoteAge)?[b]:[];
+       });
+       return {...slice,at:this.last,future:this.forward!,books};
+     });
      mcxBoard(data);return encode({schema:'mcx-relay-v1',data});
    }
    check(this.session&&this.publisher,'no synchronized market');

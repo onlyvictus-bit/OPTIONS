@@ -51,10 +51,15 @@ export function summarizeResearchStrategies(records:readonly ResearchRecord[]) {
 /** Fixed-policy, expanding-window evaluation. An opportunity ID is shared across
  * strategies. No training or threshold selection is performed by this function.
  * Rows require externally verified quote outcomes and explicit label horizons. */
-export function walkForward(records:readonly (ResearchRecord & {end:string})[],warmup:number,width:number){
+export function walkForward(records:readonly (ResearchRecord & {end:string})[],warmup:number,width:number,requireObservationHash=false){
  if(!Number.isSafeInteger(warmup)||warmup<1||!Number.isSafeInteger(width)||width<1)throw Error('Invalid window');
  const buckets=new Map<string,Map<string,typeof records[number]>>(),strategies=new Set<string>();
+ const opportunities=new Map<string,string>();
  for(const row of records){
+   const prior=opportunities.get(row.inputHash);
+   // A bulk archive may share a file digest. Decision evidence needs distinct snapshots.
+   if(requireObservationHash&&prior!==undefined&&prior!==row.id)throw Error('Repeated input under a different opportunity');
+   opportunities.set(row.inputHash,row.id);
    summarizeResearch([row]);ns(row.end,'outcome horizon');
    const group=buckets.get(row.id)??new Map<string,typeof row>();
    const base=group.values().next().value;

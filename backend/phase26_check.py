@@ -9,6 +9,10 @@ from phase26_server import build
 
 OUT=Path(__file__).resolve().parents[1]/'outputs'/'phase26'
 def exercise(url,out):
+    from urllib.request import urlopen
+    with urlopen(url.rstrip('/')+'/api/health',timeout=5) as response:
+        health=json.load(response)
+        assert health['mode']=='offline' and health['sequence']>0 and health['market']
     archived(url,out)
     report=[]
     common=None

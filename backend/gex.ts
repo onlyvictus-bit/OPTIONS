@@ -469,6 +469,7 @@ SOFTWARE.
 
 
 /** Futures reference only. The carry cancels, leaving the Black-76 discount. */
+export const futureModelName='Black-76 · futures · ACT/365 · frozen IV';
 export function summarizeFuture(symbol:string,source:string,at:number,forward:number,rate:number,
  input:Pick<Leg,'key'|'right'|'strike'|'units'|'iv'|'time'|'expiry'>[]){
  const asOf=String(BigInt(at)*1000000n),model={rate,dividend:rate};
@@ -480,5 +481,5 @@ export function summarizeFuture(symbol:string,source:string,at:number,forward:nu
  const result=summarize({id:source,asOf,segment:'MCX_COMM',underlying:symbol,calendar:'scenario',master:source,
     modelInputs:{...model,asOf,source:'archive scenario'}},legs,positive(forward),model,.10,.0001,[]);
  const curve=Array.from({length:201},(_,i)=>{const spot=forward*(1+(i-100)/1000);return {spot,net_gex:total(legs,spot,model)};});
- return {...result,curve,model:'Black-76 · futures · ACT/365 · frozen IV'};
+ return {...result,curve,model:futureModelName};
 }

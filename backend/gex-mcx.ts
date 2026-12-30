@@ -1,3 +1,4 @@
+import {compareExecution,reconcileCharges,premiumOrderCharges,estimateDhanRoundTrip,type DhanTariff} from './gex-paper.ts';
 import {gammaGexScore,type GammaGexOption} from './gex-study.ts';
 import {maxPain,black76,impliedVolatility,summarizeFuture} from './gex.ts';
 
@@ -160,6 +161,163 @@ export async function contractDirectory(text:string){
 }
 
 // A bridge receipt establishes observation time only. OI multipliers and fill sizes are unknown.
+export const reportedExposureUnit='normalized per reported OI / 1% futures move';
+export type CommoditySelection={symbol:string;future:string;expiry:string;strike:number;ce:string;pe:string;chainAt:number};
+export const depthLifetime=15000;
+
+// Quote snapshots have a shared receipt and independent last-trade clocks.
+// A missing trade never inherits the receipt time or another contract's clock.
+function quoteTradeClock(value:unknown,receipt:number){
+ if(value==null||value===''||value==='01/01/1980 00:00:00')return null;
+ const parts=typeof value==='string'&&/^(\d\d)\/(\d\d)\/(\d{4}) (\d\d:\d\d:\d\d)$/.exec(value);
+ if(!parts)return null;
+ const iso=parts[3]+'-'+parts[2]+'-'+parts[1]+'T'+parts[4];
+ const t=Date.parse(iso+'+05:30');
+ check(Number.isSafeInteger(t)&&new Date(t+19800000).toISOString().slice(0,19)===iso&&t<=receipt,'invalid quote trade time');
+ return t;
+}
+export function commodityDepth(raw:unknown,expected:CommoditySelection,ticks:readonly number[],now:number){
+ const r=raw as CommoditySelection&{received_at_ms:number;books:Record<string,{last_trade_time?:unknown;bids:unknown;asks:unknown}>};
+ const ids=[expected.future,expected.ce,expected.pe],received=r.received_at_ms;
+ check(Object.entries(expected).every(([key,value])=>r[key as keyof CommoditySelection]===value)&&
+   ids.every(k=>/^[1-9]\d*$/.test(k))&&new Set(ids).size===3&&Object.keys(r.books).length===3&&
+   Number.isSafeInteger(received)&&Number.isSafeInteger(now)&&received>=expected.chainAt&&
+   received<=now&&now-received<=depthLifetime,'stale or mismatched quote batch');
+ return ids.map((key,index)=>{
+   const x=r.books[key],tick=ticks[index];
+   check(x&&Number.isFinite(tick)&&tick>0,'missing quote or tick');
+   function ladder(side:unknown,dir:number){
+     check(Array.isArray(side)&&side.length<=5,'invalid quote depth');
+     let previous=0;
+     return side.map((item):[number,number]=>{
+       check(Array.isArray(item)&&item.length===2,'bad level');
+       const [px,size]=item;
+       check(Number.isFinite(px)&&px>0&&Number.isSafeInteger(Math.round(px/tick))&&
+         Math.abs(px/tick-Math.round(px/tick))<1e-6&&(!previous||(px-previous)*dir>0)&&
+         Number.isSafeInteger(size)&&size>0&&size<=0xffffffff,'invalid quote level');
+       previous=px;return [px,size];
+     });
+   }
+   const bids=ladder(x.bids,-1),asks=ladder(x.asks,1);
+   check(!bids.length||!asks.length||bids[0][0]<asks[0][0],'crossed quote');
+   return {key,received,last:quoteTradeClock(x.last_trade_time,received),bids,asks};
+ });
+}
+
+// Normalized rows from dated final extracts only. A match is diagnostic. It
+// cannot establish the source authenticity or turn on a cash GEX multiplier.
+type OiRow={day:string;symbol:string;expiry:string;strike:number;right:string;oi:number;source:string;stage:string;unit?:string};
+export function compareFinalOi(dhan:OiRow[],mcx:OiRow[]){
+ const validDay=(d:string)=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&
+   Number.isFinite(Date.parse(d))&&new Date(d).toISOString().startsWith(d);
+ const symbol=dhan[0]?.symbol;
+ function index(rows:OiRow[],exchange:boolean){
+   const out=new Map<string,OiRow>();
+   for(const r of rows){
+     check(r.stage==='final'&&r.source.trim()&&(!exchange||r.unit==='lots')&&
+       validDay(r.day)&&validDay(r.expiry)&&r.day<=r.expiry&&r.symbol===symbol&&symbol.trim()&&
+       (r.right==='CE'||r.right==='PE')&&Number.isFinite(r.strike)&&r.strike>0&&
+       Number.isSafeInteger(r.oi)&&r.oi>=0,'invalid final OI evidence');
+     const key=JSON.stringify([r.day,r.symbol,r.expiry,r.strike,r.right]);
+     check(!out.has(key),'duplicate final OI');
+     out.set(key,r);
+   }
+   return out;
+ }
+ const left=index(dhan,false),right=index(mcx,true),differences=[];
+ const sessions=new Set<string>();
+ for(const key of new Set([...left.keys(),...right.keys()])){
+   const a=left.get(key),b=right.get(key);
+   if(!a||!b||a.oi!==b.oi){differences.push({key,dhan:a?.oi??null,mcx:b?.oi??null});continue;}
+   check(a.source.trim()!==b.source.trim(),'same OI source');
+   if(a.right==='CE'&&a.oi>0&&(left.get(JSON.stringify([a.day,a.symbol,a.expiry,a.strike,'PE']))?.oi??0)>0)
+     sessions.add(a.day);
+ }
+ return {symbol,rows:left.size,pairedDays:[...sessions].sort(),differences,
+   status:differences.length?'MISMATCH':sessions.size>=2?'COUNTS_MATCH':'INSUFFICIENT'};
+}
+
+// Explicitly supplied normalized copies only. Results cannot enable a trading gate.
+export function checkLocalRecords(value:unknown){
+ const x=value as {
+   kind:string;dhan:OiRow[];mcx:OiRow[];audit:Parameters<typeof reconcileCharges>[0];
+   tariff:DhanTariff;at:string;entryPaise:number;exitPaise:number;
+   book:Parameters<typeof compareExecution>[0];fills:Parameters<typeof compareExecution>[1];
+   decision:string;maxAge:string;expected:number;
+ };
+ if(x.kind==='oi'){
+   check(Array.isArray(x.dhan)&&Array.isArray(x.mcx)&&x.dhan.length&&x.mcx.length,'missing OI rows');
+   return compareFinalOi(x.dhan,x.mcx);
+ }
+ if(x.kind==='fill')return compareExecution(x.book,x.fills,x.decision,x.maxAge,x.expected);
+ check(x.kind==='charges'&&x.audit.kind==='contract-note'&&x.audit.broker.trim().toLowerCase()==='dhan'&&
+   [x.entryPaise,x.exitPaise].every(p=>Number.isSafeInteger(p)&&p>0),'expected Dhan contract note');
+ const fees=premiumOrderCharges(x.tariff,'MCX_COMM',x.at,x.entryPaise,x.exitPaise);
+ return {unit:'paise',source:'unverified supplied note',...reconcileCharges(x.audit,fees.buy/100,fees.sell/100)};
+}
+
+// Dated contract terms are separate from reported OI and order-book units.
+type Reference={
+ symbol:string;expiry:string;future:string;day:string;unit:string;contractSize:number;quotationSize:number;
+ lot:number;source:string;sizeUnit:'unknown'|'contracts'|'quote-units';sizeSource:string;
+ tariff:DhanTariff;
+};
+const nsAt=(ms:number)=>String(BigInt(ms)*1000000n);
+const referenceDay='2026-12-30';
+const start=Date.parse(referenceDay+'T00:00:00+05:30');
+const gold:Reference={
+ symbol:'GOLD',expiry:'2026-12-31',future:'2027-02-05',day:referenceDay,
+ source:'https://www.mcxindia.com/en/market-data/get-quote/OPTFUT/GOLD/31DEC2026/PE/118000.00',
+ unit:'g',contractSize:1000,quotationSize:10,lot:1,sizeUnit:'unknown',sizeSource:'',
+ // Published retail schedule for a normal premium round trip, two executed orders.
+ // No assumption about delivery, exercise, other levies or client-specific pricing.
+ tariff:{segment:'MCX_COMM',source:'https://dhan.co/pricing/ · https://zerodha.com/charges/ (MCX statutory schedule)',
+   validFrom:nsAt(start),validUntil:nsAt(start+86400000-1),brokeragePaise:2000,exchangePpm:418,
+   sebiPpm:1,otherPpm:0,sellTaxPpm:500,buyStampPpm:30,gstPpm:180000}
+};
+// Pin verified standard series to their dated master. Never use a symbol prefix
+// or reuse these terms for mini contracts, unmatched expiries or later sessions.
+const published:readonly Reference[]=[gold,{
+ ...gold,symbol:'SILVER',expiry:'2027-01-25',future:'2027-03-05',
+ unit:'kg',contractSize:30,quotationSize:1,source:'https://www.mcxindia.com/products/bullion/silver'
+},{
+ ...gold,symbol:'CRUDEOIL',expiry:'2027-01-15',future:'2027-01-19',
+ unit:'bbl',contractSize:100,quotationSize:1,
+ source:'https://www.mcxindia.com/en/market-data/get-quote/OPTFUT/CRUDEOIL/15JAN2027/CE/7500.00'
+}];
+export function commodityTerms(link:{symbol:string;expiry:string;future:string;at:number},catalog=published){
+ if(!Number.isSafeInteger(link.at)||link.at<=0||link.at>8.63e15)return null;
+ const day=new Date(link.at+19800000).toISOString().slice(0,10);
+ const matches=catalog.filter(x=>x.symbol===link.symbol&&x.expiry===link.expiry&&x.future===link.future&&x.day===day);
+ if(matches.length!==1)return null;
+ const x=matches[0],point=x.contractSize/x.quotationSize;
+ if(!x.source.trim()||!x.unit.trim()||day>x.expiry||x.expiry>x.future||
+    ![x.lot,x.contractSize,x.quotationSize,point].every(n=>Number.isSafeInteger(n)&&n>0))return null;
+ return {...x,point};
+}
+type OptionTouch={key:string;tick:number;lot:number;quoted:boolean;bid:number;ask:number;gex:number|null};
+export function commodityCost(terms:NonNullable<ReturnType<typeof commodityTerms>>,leg:OptionTouch,now:number,
+ book?:ReturnType<typeof commodityDepth>[number],lots=1){
+ check(terms.day===new Date(now+19800000).toISOString().slice(0,10)&&terms.lot===leg.lot&&
+   Number.isSafeInteger(lots)&&lots>0&&leg.quoted&&leg.ask>leg.bid&&leg.bid>0&&leg.tick>0&&Number.isSafeInteger(Math.round(leg.tick*100))&&Math.abs(leg.tick*100-Math.round(leg.tick*100))<1e-7&&
+   [leg.ask,leg.bid].every(p=>Number.isSafeInteger(Math.round(p*100))&&Math.abs(p*100-Math.round(p*100))<1e-6&&Math.abs(p/leg.tick-Math.round(p/leg.tick))<1e-6),'invalid paper touch');
+ const paise=(p:number)=>Math.round(p*100)*terms.point*lots;
+ const entry=paise(leg.ask),exit=paise(leg.bid);
+ const fees=premiumOrderCharges(terms.tariff,'MCX_COMM',nsAt(now),entry,exit);
+ const lotScenario=leg.gex==null?null:leg.gex*terms.point;
+ let impact:number|null=null,walkTotal:number|null=null;
+ if(book&&book.key===leg.key&&terms.sizeSource.trim()&&['contracts','quote-units'].includes(terms.sizeUnit)&&
+    book.bids[0]?.[0]===leg.bid&&book.asks[0]?.[0]===leg.ask){
+   const factor=terms.sizeUnit==='contracts'?terms.point:1;
+   try{
+     const r=estimateDhanRoundTrip({...book,key:'MCX_COMM:'+book.key,received:nsAt(book.received),tick:leg.tick},
+       terms.tariff,nsAt(now),nsAt(depthLifetime),lots*terms.point/factor,factor);
+     impact=r.slippage;walkTotal=r.totalCost;
+   }catch{/* Insufficient or stale depth cannot support a fill estimate. */}
+ }
+ return {premium:entry/100,spread:(entry-exit)/100,fees:fees.total/100,lotScenario,impact,walkTotal};
+}
+
 export function orbCommodity(text:string,mode:'reported'|'paired'='reported'){
  const d=JSON.parse(text),positive=(n:number)=>Number.isFinite(n)&&n>0;
  const dateOK=(s:string)=>/^\d{4}-\d\d-\d\d$/.test(s)&&new Date(s).toISOString().slice(0,10)===s;
@@ -170,7 +328,7 @@ export function orbCommodity(text:string,mode:'reported'|'paired'='reported'){
  const remaining=new Set(matched),ids=new Set([id]),clock=[Math.floor(closeMinute/60),closeMinute%60].map(v=>String(v).padStart(2,'0')).join(':');
  const source='ORB / MCX_COMM / '+id;
  type Contract={side:string;strike:number;security_id:string;lot_size:number;tick_size:number;expiry:string};
- type Quote=Contract&{contract_verified:boolean;open_interest:number;volume:number;implied_volatility:number;last_price:number;top_bid_price:number;top_ask_price:number;top_bid_quantity?:number;top_ask_quantity?:number};
+ type Quote=Contract&{contract_verified:boolean;open_interest:number;volume?:number|null;implied_volatility:number;last_price:number;top_bid_price:number;top_ask_price:number;top_bid_quantity?:number;top_ask_quantity?:number};
  let previous=0;
  const series=(d.series as {at:number;received_at:number;contracts:Contract[];options:{symbol:string;spot:number;reference_id:string;basis:string;expiry:string;future_expiry:string;contracts:Quote[]}}[]).map(s=>{
    const c=s.options,{expiry,spot:header}=c;
@@ -188,15 +346,14 @@ export function orbCommodity(text:string,mode:'reported'|'paired'='reported'){
        m.lot_size===x.lot_size&&x.contract_verified===true&&typeof x.security_id==='string'&&/^\d+$/.test(x.security_id)&&!ids.has(x.security_id)&&
        (side==='CALL'||side==='PUT')&&!pairs.has(key),'contract identity');
      ids.add(x.security_id);pairs.add(key);
-     check(Number.isSafeInteger(contracts)&&contracts>=0&&Number.isSafeInteger(volume)&&volume>=0&&Number.isSafeInteger(oi+=contracts),'quantity');
+     check(Number.isSafeInteger(contracts)&&contracts>=0&&(volume==null||Number.isSafeInteger(volume)&&volume>=0)&&Number.isSafeInteger(oi+=contracts),'quantity');
      const right=side==='CALL'?'CE' as const:'PE' as const,iv=positive(x.implied_volatility)?x.implied_volatility/100:null;
      const bid=x.top_bid_price,ask=x.top_ask_price,tick=m.tick_size;
      const quoted=[bid,ask].every(v=>positive(v)&&Number.isSafeInteger(Math.round(v/tick))&&Math.abs(v/tick-Math.round(v/tick))<1e-6)&&ask>bid;
-     return {right,strike,contracts,units:contracts,price:positive(x.last_price)?x.last_price:NaN,reportedIV:iv,volume,bid,ask,quoted,tick,lot:m.lot_size,
+     return {right,strike,contracts,units:contracts,price:positive(x.last_price)?x.last_price:NaN,reportedIV:iv,volume:volume??NaN,bid,ask,quoted,tick,lot:m.lot_size,
        key:x.security_id,last:'Unknown',
-       ...(quoted&&Number.isSafeInteger(x.top_bid_quantity)&&x.top_bid_quantity!>0&&
-          Number.isSafeInteger(x.top_ask_quantity)&&x.top_ask_quantity!>0?
-          {bidQty:x.top_bid_quantity,askQty:x.top_ask_quantity}:{})};
+       ...(quoted&&Number.isSafeInteger(x.top_bid_quantity)&&x.top_bid_quantity!>=0?{bidQty:x.top_bid_quantity}:{}),
+       ...(quoted&&Number.isSafeInteger(x.top_ask_quantity)&&x.top_ask_quantity!>=0?{askQty:x.top_ask_quantity}:{})};
    });
    check(rows.every(x=>pairs.has((x.right==='CE'?'PUT':'CALL')+x.strike)),'missing counterpart');
    const puts=new Map(rows.filter(x=>x.right==='PE').map(x=>[x.strike,x]));
@@ -234,6 +391,9 @@ export function orbCommodity(text:string,mode:'reported'|'paired'='reported'){
    }
    const parity=!tied&&best>=3&&best>bands.length/2&&positive(low)&&positive(high)?
      {low,high,mid:(low+high)/2,strikes:bands.filter(b=>b.lo<=low&&b.hi>=high).map(b=>b.call.strike)}:null;
+   const fitIssue=parity?null:best<3||best<=bands.length/2?
+     'No majority of 3+ pairs · best support '+best+'/'+bands.length+' pairs':
+     tied?'Ambiguous futures price · tied support '+best+'/'+bands.length+' pairs':'Invalid fitted future';
    const paired=mode==='paired',price=paired?(parity?.mid??NaN):header;
    const fits=new Map<number,number>();
    if(paired&&parity)for(const {call,put,lo,hi} of bands){
@@ -271,8 +431,8 @@ export function orbCommodity(text:string,mode:'reported'|'paired'='reported'){
    const pain=oi?maxPain(audit):null;
    const coverage=oi?used/oi:0;
    const levels=coverage>=.8&&new Set(legs.map(x=>x.right)).size===2?summarizeFuture(symbol,source,s.at,price,0,legs):null;
-   if(levels)levels.units='normalized per reported OI / 1% futures move';
-   return {expiry,future,price,clock,coverage,used,oi,audit,levels,at:s.at,received,time,pain,parity,header,paired,fitPairs:fits.size};
+   if(levels)levels.units=reportedExposureUnit;
+   return {expiry,future,price,clock,coverage,used,oi,audit,levels,at:s.at,received,time,pain,parity,fitIssue,header,paired,fitPairs:fits.size};
  });
  return {symbol,unit:'reported OI',rate:0,at,source,factor:1,age:0,series};
 }
@@ -282,7 +442,7 @@ export function orbCommodity(text:string,mode:'reported'|'paired'='reported'){
 type CommoditySeries=ReturnType<typeof orbCommodity>['series'][number];
 export function mcxInterval(row:CommoditySeries,prior?:CommoditySeries){
  const empty={calls:null as number|null,puts:null as number|null,seconds:0,coverage:0,pairs:0};
- const stop=(reason:string,stats=empty)=>({...stats,reason,score:null});
+ const stop=(reason:string,stats=empty,midpoint:ReturnType<typeof gammaGexScore>=null)=>({...stats,reason,score:null,midpoint});
  if(!prior)return stop('Waiting for a second chain receipt');
  const elapsed=row.received-prior.received;
  if(!row.paired||!prior.paired||!row.levels||!prior.levels||row.future!==prior.future||
@@ -292,7 +452,14 @@ export function mcxInterval(row:CommoditySeries,prior?:CommoditySeries){
    return stop('Missing or nonconsecutive matched chains');
  const old=new Map(prior.audit.map(x=>[x.key,x]));
  if(old.size!==prior.audit.length||old.size!==row.audit.length)return stop('Contract universe changed');
- let calls=0,puts=0,used=0,was=0,missing=0;
+ let calls=0,puts=0,used=0,was=0,missing=0,unfitted=0;
+ const examples:string[]=[];
+ const conflicts=new Set<number>();
+ function explain(x:CommoditySeries['audit'][number]){
+   if(!x.quoted)return 'invalid spread';
+   if(!x.iv||!x.greeks)return 'no paired IV / parity fit';
+   return x.consistent?'ATM midpoint IV unavailable':'model outside spread';
+ }
  const before:GammaGexOption[]=[],after:GammaGexOption[]=[];
  const volume:Record<string,string>={},baseline:Record<string,string>={};
  const nearest=(s:CommoditySeries)=>s.audit.reduce((a,x)=>Math.abs(x.strike-s.price)<Math.abs(a-s.price)||
@@ -319,19 +486,62 @@ export function mcxInterval(row:CommoditySeries,prior?:CommoditySeries){
    const change=x.volume-y.volume;
    if(x.right==='CE')calls+=change;else puts+=change;
    const a=leg(prior,y,priorAtm),b=leg(row,x,atm);
-   if(!a||!b){missing+=change;continue;}
+   if(!a||!b){
+     if(change>0){
+       missing+=change;unfitted++;conflicts.add(x.strike);
+       if(examples.length<4){
+         const why=[!a?'previous '+explain(y):'',!b?'current '+explain(x):''].filter(Boolean).join(' and ');
+         examples.push(why+' · '+x.strike+' '+x.right+' (Δ volume '+change+')');
+       }
+     }
+     continue;
+   }
    before.push(a);after.push(b);used+=x.contracts;was+=y.contracts;
    baseline[x.key]=String(y.volume);volume[x.key]=String(change);
  }
  if(!Number.isSafeInteger(calls+puts))return stop('Volume overflow');
  const stats={calls,puts,seconds:elapsed/1000,coverage:Math.min(used/row.oi,was/prior.oi),pairs:after.length/2};
  if(!(stats.coverage>=.8)||after.length<6)return stop('Insufficient common fitted OI',stats);
- if(missing)return stop('Missing Greeks for '+missing+' changed volume units',stats);
+ if(missing){
+   // A separate sensitivity check, never a replacement for the paired score.
+   // Reprice both sides of every affected strike at both clocks. A one-sided
+   // quote, failed inversion or mismatched universe suppresses this comparison.
+   const midpoint=()=>{
+     function recover(s:CommoditySeries,base:GammaGexOption[],counts:Record<string,string>){
+       const options=base.filter(x=>!conflicts.has(x.strike));
+       const sides=new Set<string>();
+       for(const x of s.audit){
+         if(!conflicts.has(x.strike))continue;
+         if(!x.quoted||!(x.ask>x.bid&&x.bid>0))return null;
+         const mid=(x.bid+x.ask)/2;
+         const iv=impliedVolatility(mid,s.price,x.strike,s.time,x.right,0,0);
+         if(!iv)return null;
+         const g=black76(s.price,x.strike,iv,s.time,x.right,0);
+         if(!Number.isFinite(g.price)||Math.abs(g.price-mid)>1e-6)return null;
+         options.push({key:x.key,strike:x.strike,right:x.right,lot:x.lot,units:x.contracts,iv,skewIV:iv,...g});
+         sides.add(x.strike+x.right);
+       }
+       if(sides.size!==2*conflicts.size||!options.some(o=>o.strike===nearest(s)))return null;
+       options.sort((a,b)=>a.strike-b.strike||a.right.localeCompare(b.right));
+       return {spot:s.price,options,volume:counts};
+     }
+     const counts={...baseline},changes={...volume};
+     const previous=new Map(prior.audit.map(x=>[x.key,x.volume]));
+     for(const x of row.audit)if(conflicts.has(x.strike)){
+       const start=previous.get(x.key)!;
+       counts[x.key]=String(start);changes[x.key]=String(x.volume-start);
+     }
+     const a=recover(prior,before,counts),b=recover(row,after,changes);
+     return a&&b?gammaGexScore([a,b]):null;
+   };
+   return stop('Missing Greeks for '+missing+' changed volume units · '+examples.join(' · ')+
+     (unfitted>examples.length?' · '+(unfitted-examples.length)+' more legs':''),stats,midpoint());
+ }
  if(!after.some(x=>x.strike===atm)||!before.some(x=>x.strike===priorAtm))return stop('Missing ATM quotes',stats);
  if(!(calls+puts))return stop('No observed volume change',stats);
  // The reference reads only prior OI, gamma and skew. Only the current
  // interval contributes to the delta-weighted volume factor.
  const score=gammaGexScore([{spot:prior.price,options:before,volume:baseline},{spot:row.price,options:after,volume}]);
  if(!score||!Number.isFinite(score.total))return stop('Incomplete factors',stats);
- return {...stats,score,reason:''};
+ return {...stats,score,reason:'',midpoint:null};
 }

@@ -4,10 +4,10 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from collections import OrderedDict
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from starlette.staticfiles import StaticFiles
 from phase25_run import build as previous
-from phase25_ring import Provenance,Ring,Stream
+from phase25_ring import Provenance,Ring,Stream,ResyncRequired
 from phase25_transport import mount
 from phase3_contract import columns
 from phase24_store import Reader
@@ -73,6 +73,19 @@ class ColumnCache:
         with self._lock:
             return dict(entries=len(self._items),bytes=self._bytes,hits=self._hits,
                         misses=self._misses,limit=self._limit,max_bytes=self._max_bytes)
+
+def replay_health(app,ring):
+    # Isolated replay readiness, independent of live market-data health.
+    @app.get('/api/health')
+    def health(response:Response):
+        response.headers['Cache-Control']='no-store'
+        try:
+            frame=ring.snapshot()
+        except ResyncRequired:
+            response.status_code=503
+            return dict(mode='offline',ready=False)
+        return dict(mode='offline',ready=True,market=frame.stream.market,sequence=frame.seq)
+
 
 def frontend(app):
     if not (DIST/'index.html').is_file():raise RuntimeError('missing isolated VITE_DHAN build')
@@ -185,6 +198,8 @@ def build(root):
     app.add_api_websocket_route('/api/v3/ws/saved',saved)
     app.router.routes.insert(-1,app.router.routes.pop())
     app.add_api_websocket_route('/api/v3/ws',transport.router.routes[-1].endpoint)
+    app.router.routes.insert(-1,app.router.routes.pop())
+    replay_health(app,ring)
     app.router.routes.insert(-1,app.router.routes.pop())
     frontend(app)
     return app,p

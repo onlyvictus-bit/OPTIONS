@@ -9,6 +9,116 @@ export interface PaperOption {
   delta:number; gamma:number; theta:number; vega:number; askUnits?:number;
 }
 export interface PaperCosts { entryFixed:number; exitFixed:number; perUnitSlippage:number }
+// Dated paper inputs, never account charges. One executed order on each side,
+// taxable turnover fees, sell premium tax and buy stamp rounded to rupees.
+// Excludes exercise, delivery, partial order retries and off-market fills.
+export type DhanTariff={
+ source:string;segment:string;validFrom:string;validUntil:string;brokeragePaise:number;brokerageCapPpm?:number;
+ exchangePpm:number;sebiPpm:number;otherPpm:number;sellTaxPpm:number;buyStampPpm:number;gstPpm:number;
+};
+type Ladder={key:string;received:string;tick:number;asks:readonly (readonly number[])[];bids:readonly (readonly number[])[]};
+function checkedMoney(n:number){
+ if(!Number.isSafeInteger(n)||n<0)throw Error('Unsafe paper amount');
+ return n;
+}
+function orderFees(turnover:number,t:DhanTariff,buy:boolean){
+ const fee=(ppm:number)=>checkedMoney(Math.round(turnover*ppm/1e6));
+ const brokerage=t.brokerageCapPpm===undefined?t.brokeragePaise:Math.min(t.brokeragePaise,fee(t.brokerageCapPpm));
+ const taxable=checkedMoney(brokerage+fee(t.exchangePpm)+fee(t.sebiPpm)+fee(t.otherPpm));
+ return checkedMoney(taxable+Math.round(taxable*t.gstPpm/1e6)+100*Math.round(turnover*(buy?t.buyStampPpm:t.sellTaxPpm)/1e8));
+}
+export function premiumOrderCharges(t:DhanTariff,segment:string,asOf:string,entry:number,exit:number){
+ const now=ns(asOf,'estimate');
+ if(!t.source.trim()||!['MCX_COMM','NSE_FNO','BSE_FNO'].includes(segment)||t.segment!==segment||
+   typeof asOf!=='string'||typeof t.validFrom!=='string'||typeof t.validUntil!=='string'||
+   ns(t.validFrom,'tariff')>now||ns(t.validUntil,'tariff')<now||
+   (t.brokerageCapPpm!==undefined&&(!Number.isFinite(t.brokerageCapPpm)||t.brokerageCapPpm<0||t.brokerageCapPpm>1e6))||
+   ![t.exchangePpm,t.sebiPpm,t.otherPpm,t.sellTaxPpm,t.buyStampPpm,t.gstPpm].every(n=>Number.isFinite(n)&&n>=0&&n<=1e6))
+   throw Error('Invalid dated tariff');
+ checkedMoney(t.brokeragePaise);
+ const buy=orderFees(checkedMoney(entry),t,true),sell=orderFees(checkedMoney(exit),t,false);
+ return {buy,sell,total:checkedMoney(buy+sell)};
+}
+export function estimateDhanRoundTrip(book:Ladder,t:DhanTariff,asOf:string,maxAge:string,quantity:number,unitsPerQuantity:number){
+ const now=ns(asOf,'estimate'),age=now-ns(book.received,'book');
+ const tick=Math.round(book.tick*100);
+ if(!book.key.startsWith(t.segment+':')||!/^[A-Z_]+:[1-9]\d*$/.test(book.key)||
+   typeof book.received!=='string'||typeof maxAge!=='string'||age<0n||age>ns(maxAge,'age')||
+   ns(book.received,'book')<ns(t.validFrom,'tariff')||
+   ![quantity,unitsPerQuantity,tick].every(n=>Number.isSafeInteger(n)&&n>0)||Math.abs(tick-book.tick*100)>1e-7)
+   throw Error('Invalid tariff, size or depth clock');
+ const units=checkedMoney(quantity*unitsPerQuantity);
+ const a=walkDepth(book.asks,1,tick,quantity,unitsPerQuantity),b=walkDepth(book.bids,-1,tick,quantity,unitsPerQuantity);
+ if(a.top<=b.top)throw Error('Crossed execution ladder');
+ const {buy:entry,sell:exit}=premiumOrderCharges(t,t.segment,asOf,a.value,b.value);
+ const spread=checkedMoney((a.top-b.top)*units);
+ return {entry:a.value/100,exit:b.value/100,spread:spread/100,slippage:checkedMoney(a.value-b.value-spread)/100,
+   entryFees:entry/100,exitFees:exit/100,totalCost:checkedMoney(a.value-b.value+entry+exit)/100};
+}
+function walkDepth(side:Ladder['asks'],dir:number,tick:number,quantity:number,unitsPerQuantity=1){
+ if(!Number.isSafeInteger(quantity)||quantity<=0)throw Error('Invalid depth quantity');
+   let remaining=quantity,value=0,last=0,top=0;
+   for(const [price,size] of side){
+     const px=checkedMoney(Math.round(price*100));
+     if(!Number.isFinite(price)||!px||Math.abs(px-price*100)>1e-6||px%tick||last&&(px-last)*dir<=0||!Number.isSafeInteger(size)||size<=0||size>0xffffffff)
+       throw Error('Invalid execution ladder');
+     last=px;if(!top)top=px;
+     const take=Math.min(remaining,size);
+     value=checkedMoney(value+take*unitsPerQuantity*px);
+     remaining-=take;
+   }
+   if(remaining)throw Error('Insufficient displayed quantity');
+   return {value,top};
+}
+function tickPaise(book:Ladder){
+ const tick=Math.round(book.tick*100);
+ if(!Number.isFinite(book.tick)||!/^(?:MCX_COMM|NSE_FNO|BSE_FNO):[1-9]\d*$/.test(book.key)||typeof book.received!=='string'||ns(book.received,'book')===0n||
+   !Number.isSafeInteger(tick)||tick<1||Math.abs(tick-book.tick*100)>1e-7)throw Error('Invalid derivative book');
+ return tick;
+}
+function benchmark(book:Ladder,asOf:string,maxAge:string){
+ if(typeof asOf!=='string'||typeof maxAge!=='string')throw Error('Invalid benchmark clocks');
+ const tick=tickPaise(book),age=ns(asOf,'decision')-ns(book.received,'quote');
+ if(age<0n||age>ns(maxAge,'age'))throw Error('Stale or future quote');
+ const bid=walkDepth(book.bids,-1,tick,1).top,ask=walkDepth(book.asks,1,tick,1).top;
+ if(bid>=ask)throw Error('Crossed benchmark');
+ return {bid,ask,tick};
+}
+// Prices in quoted points, sizes in the supplied book unit. No cash conversion or fills.
+export function compareDisplayedDepth(reference:Ladder,book:Ladder,quantity:number,asOf:string,maxAge:string){
+ const start=benchmark(reference,reference.received,'0');
+ if(reference.key!==book.key||book.tick!==reference.tick||ns(reference.received,'reference')>ns(book.received,'depth'))
+   throw Error('Unrelated depth');
+ const end=benchmark(book,asOf,maxAge);
+ function side(dir:1|-1,top:number,current:number){
+   const walk=walkDepth(dir===1?book.asks:book.bids,dir,end.tick,quantity);
+   const delta=(base:number)=>dir*(walk.value-checkedMoney(base*quantity))/quantity/100;
+   return {average:walk.value/quantity/100,impact:delta(current),total:delta(top)};
+ }
+ return {buy:side(1,start.ask,end.ask),sell:side(-1,start.bid,end.bid)};
+}
+
+type Execution={key:string;id:string;order:string;side:string;at:string;quantity:number;price:number};
+// One normalized order. The benchmark must have been observable at the decision.
+// A complete quantity is required so partial fills cannot be presented as a full order.
+export function compareExecution(book:Ladder,fills:Execution[],decision:string,maxAge:string,expected:number){
+ const {ask,bid,tick}=benchmark(book,decision,maxAge);
+ if(!Array.isArray(fills)||!fills.length)throw Error('Missing executions');
+ const {order,side}=fills[0],ids=new Set<string>();
+ let quantity=0,value=0;
+ for(const f of fills){
+   const px=Math.round(f.price*100);
+   if(!f.id.trim()||ids.has(f.id.trim())||!order.trim()||f.order!==order||f.key!==book.key||
+     !['BUY','SELL'].includes(side)||f.side!==side||typeof f.at!=='string'||ns(f.at,'execution')<ns(decision,'decision')||
+     !Number.isSafeInteger(f.quantity)||f.quantity<=0||f.quantity>0xffffffff||
+     !Number.isFinite(f.price)||!Number.isSafeInteger(px)||px<=0||px%tick||Math.abs(px-f.price*100)>1e-6)
+     throw Error('Invalid or conflicting execution');
+   ids.add(f.id.trim());quantity=checkedMoney(quantity+f.quantity);value=checkedMoney(value+f.quantity*px);
+ }
+ if(quantity!==expected)throw Error('Incomplete order');
+ const difference=value-checkedMoney((side==='BUY'?ask:bid)*quantity);
+ return {quantity,average:value/quantity/100,points:(side==='BUY'?difference:-difference)/quantity/100};
+}
 export interface PaperInput {
   underlying:string; right:PaperRight; spotEntry:number; spotTarget:number; spotStop:number;
   entryAt:string; targetAt:string; stopAt:string; lots:number; minimumNetRR:number;
@@ -268,7 +378,7 @@ export type DecisionEvidence={
  audit?:SourceAudit;
  inputHash:string;capture:string;asOf:string;futureKey:string;dataset:string;epoch:string;
  tape?:{source:string;start:string;through:string;trades:Print[]};
- execution?:{key?:string;source:string;validFrom:string;validUntil:string;unit:'units'|'lots';maxSpreadTicks:number;lots:number;
+ execution?:{key?:string;tariff?:DhanTariff;source:string;validFrom:string;validUntil:string;unit:'units'|'lots';maxSpreadTicks:number;lots:number;
    costs:PaperCosts;maxDebit:number;minimumNetRR:number;holdNs:string};
  research?:{source:string;modelVersion:string;warmup:number;width:number;minimumSettled:number;records:(ResearchRecord&{end:string})[]};
 };
@@ -353,6 +463,16 @@ export function decisionEvidence(d:DecisionInput,e?:DecisionEvidence){
    const best=comparison.candidates.find(c=>c.status==='ELIGIBLE');
    if(!best)throw Error(comparison.reasons.join(' · '));
    const units=options.find(o=>o.key===best.key)!.lot*p.lots;
+   if(p.tariff!==undefined){
+     const t=p.tariff;
+     const estimate=estimateDhanRoundTrip(byKey.get(best.key)!,t,d.asOf,d.maxAge,p.unit==='lots'?p.lots:units,p.unit==='lots'?units/p.lots:1);
+     const exitValue=checkedMoney(Math.round(Math.max(best.target.premium!,best.stop.premium!)*units*100));
+     const exitFloor=Math.max(estimate.exitFees,orderFees(exitValue,t,false)/100);
+     result.notes.push('Dhan paper tariff · '+t.source+' · fee floor ₹'+estimate.entryFees+' / '+exitFloor+
+       ' · immediate unwind spread ₹'+estimate.spread+' · depth slippage ₹'+estimate.slippage+' · future fills unknown');
+     if(ns(t.validUntil,'tariff')<end||p.costs.entryFixed<estimate.entryFees||p.costs.exitFixed<exitFloor||
+       p.costs.perUnitSlippage*units*2<estimate.slippage)throw Error('Invalid or underfunded tariff for holding window');
+   }
    result.maximumLoss=best.entryPremium!*units+cost(units,p.costs);
    result.selected=best;result.risk=true;
    result.plan={key:best.key,request};
@@ -369,7 +489,7 @@ export function decisionEvidence(d:DecisionInput,e?:DecisionEvidence){
    if(!h?.source.trim()||!d.side||h.modelVersion!==d.modelVersion||!Number.isSafeInteger(h.minimumSettled)||h.minimumSettled<1||
      h.records.some(r=>r.underlying!==d.underlying||r.right!==d.side||r.modelVersion!==h.modelVersion||BigInt(r.end)>=BigInt(d.sessionOpen)||
        !['ORB','ORB+P0F'].includes(r.strategy)||r.inputHash===d.inputHash||r.costs<=0))throw Error('No comparable prior-session evidence');
-   const folds=walkForward(h.records,h.warmup,h.width);
+   const folds=walkForward(h.records,h.warmup,h.width,true);
    let n=0,net=0,baseline=0;
    for(const fold of folds){
      const candidate=fold.scores.find(s=>s.strategy==='ORB+P0F')!;

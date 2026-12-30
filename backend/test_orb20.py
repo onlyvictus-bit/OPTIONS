@@ -58,6 +58,37 @@ def commodity_checks():
     assert c.post('/orb-mcx').status_code==403
  print('MCX_READ_GUARDS_OK')
 
+def commodity_width():
+ for width,used in [(5,5),(20,20),(20,7),(200,200),(200,23)]:
+    x=sample('FNO',width,1)
+    f=x['feed'];i=x['status']['instrument'];book=f['book']
+    i.update(exchange_segment='MCX_COMM',instrument='FUTCOM',expiry='2026-02-05')
+    f['exchange_segment']=book['exchange_segment']='MCX_COMM'
+    book['bids']=book['bids'][:used]
+    clean=normalize(x,book['received_at_ms'])['map']['data']
+    assert clean['level']==width and len(clean['depth']['buy'])==used and len(clean['depth']['sell'])==width
+    assert clean['depth']['buy'][-1]['quantity']==book['bids'][-1]['quantity']
+ print('SIMULATED_MCX_5_20_200_AND_PARTIAL_OK')
+
+def depth_request_checks():
+ q=dict(symbol='GOLD',future='3',expiry='2026-12-31',strike=100,ce='1',pe='2',chainAt=123)
+ series=dict(options=dict(expiry=q['expiry'],contracts=[dict(side=side,security_id=k,strike=100,contract_verified=True)
+                 for side,k in [('CALL','1'),('PUT','2')]]))
+ chain=dict(symbol='GOLD',id='3',series=[series],at=123)
+ assert orb20.matches_depth(chain,q)
+ from unittest.mock import patch
+ for refusal,status in [('unsupported',501),('expired',409),('cooldown',429),('private detail',502)]:
+    with patch.object(orb20,'bridge_read',lambda pull,_:pull(lambda action,body:{'refusal':refusal})):
+       try:orb20.read_option_depth(q,7)
+       except orb20.HTTPException as e:
+          assert e.status_code==status and 'private detail' not in e.detail
+       else:raise AssertionError('unverified batch accepted')
+ for bad in [dict(ce='2'),dict(pe='3'),dict(chainAt=124),dict(symbol='OTHER'),dict(strike=101),dict(extra=True)]:
+    assert not orb20.matches_depth(chain,{**q,**bad})
+ with TestClient(app,base_url=ORIGIN) as c:
+    assert c.post('/orb-option-depth').status_code==403
+ print('MCX_DEPTH_BINDING_OK')
+
 def independent_clocks():
  x=sample('FNO',5,30);f=x['feed'];stamp=f['book']['received_at_ms']
  f.update(last_received_at_ms=stamp,stale_after_seconds=15)
@@ -330,4 +361,4 @@ def run():
  before=deepcopy(orb20.catalog)
  assert not stream.ingest(bad,stamp+1000) and before==orb20.catalog
  print('ORB_NORMALIZATION_OK')
-if __name__=='__main__':run()
+if __name__=='__main__':commodity_width();depth_request_checks();run()

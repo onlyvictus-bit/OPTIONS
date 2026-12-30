@@ -59,14 +59,23 @@ export function nativeProfile(answer:ProfileAnswer,trades:readonly ClassifiedTra
  return answer;
 }
 
+// Cumulative volume only identifies a sampled interval. Its direction remains inferred.
+function usableTrade(r:Observation){
+ return !r.book_only&&(r.last_trade_ms===undefined||
+   Number.isSafeInteger(r.last_trade_ms)&&r.last_trade_ms>0&&r.last_trade_ms<=r.timestamp);
+}
+function continuous(a:Observation,r:Observation){
+ return !r.gapBefore&&r.epoch===a.epoch&&r.timestamp>a.timestamp&&usableTrade(a)&&usableTrade(r)&&
+   (r.last_trade_ms??r.timestamp)>=(a.last_trade_ms??a.timestamp);
+}
 // Reuse the same held-touch rule as the liquidity badge. A mark accounts for
 // only the new interval at confirmation, never the entire overlapping run.
 function sampledAbsorption(rows:Observation[],id:string,tick:number){
  const tracker=new LiquidityTracker(),groups:AbsorptionGroup[]=[];
  for(let i=0;i<rows.length;i++){
    const r=rows[i]!,buy=r.depth.buy[0]!,sell=r.depth.sell[0]!;
-   if(r.gapBefore)tracker.reset();
-   if(r.book_only||!Number.isSafeInteger(buy.quantity)||!Number.isSafeInteger(sell.quantity)||
+   if(i&&!continuous(rows[i-1]!,r))tracker.reset();
+   if(!usableTrade(r)||!Number.isSafeInteger(buy.quantity)||!Number.isSafeInteger(sell.quantity)||
       !(buy.quantity!>0&&sell.quantity!>0)||!r.last_trade_ms||Math.abs(r.last_trade_ms-r.timestamp)>3000){
      tracker.reset();continue;
    }
@@ -100,8 +109,9 @@ export function analytics(rows:Observation[],id:string,tick:number,bookClock?:()
  const updates=new Map<number,FlowUpdate>();
  for(let i=1;i<rows.length;i++){
    const a=rows[i-1]!,r=rows[i]!,qty=r.volume-a.volume,price=prices[i]!;
+   if(!continuous(a,r))continue;
    if(qty<0)throw Error('Cumulative volume reset inside session');
-   if(!qty||r.gapBefore||r.book_only||a.book_only)continue;
+   if(!qty)continue;
    const usd=price*qty,t=r.last_trade_ms??r.timestamp;
    const count=(profile.get(price)??0)+qty;
    profile.set(price,count);
@@ -120,12 +130,12 @@ export function analytics(rows:Observation[],id:string,tick:number,bookClock?:()
  const candles=(tf:string,from:number,to:number)=>{
    const bins=new Map<number,CandleRow>(),step=period(tf);
    for(const [i,r] of rows.entries()){
-     if(r.book_only)continue;
+     if(!usableTrade(r))continue;
      const t=r.last_trade_ms??r.timestamp;
      if(t<from||t>=to)continue;
      const k=Math.floor((t+19800000)/step)*step-19800000,p=prices[i]!;
      const c:CandleRow=bins.get(k)??[k,p,p,p,p,0];
-     c[2]=Math.max(c[2],p);c[3]=Math.min(c[3],p);c[4]=p;c[5]+=i&&!r.gapBefore&&!rows[i-1]!.book_only?r.volume-rows[i-1]!.volume:0;
+     c[2]=Math.max(c[2],p);c[3]=Math.min(c[3],p);c[4]=p;c[5]+=i&&continuous(rows[i-1]!,r)?r.volume-rows[i-1]!.volume:0;
      bins.set(k,c);
    }
    return [...bins.values()];

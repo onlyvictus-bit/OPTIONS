@@ -392,11 +392,19 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
    }else content.append(el('h3','BLOCKED · Requires ≥80% reported OI coverage and priced calls and puts.'));
    const details=el('details'),table=el('table');
    details.append(el('summary','Inspect '+r.audit.length+' option records · '+(snap?'Source ':relayMCX?'Master revision ':'Declared source SHA-256 ')+a.source));
-   if(snap){table.className='board';details.style.overflow='auto';details.style.maxHeight='55vh';}
+   if(snap||relayMCX){table.className='board';details.style.overflow='auto';details.style.maxHeight='55vh';}
    details.ontoggle=()=>{
    if(!details.open||table.childElementCount)return;
-   for(const row of [['Strike','Side','OI',relayMCX?'Mid':'LTP',relayMCX?'Quote IST':'Last trade IST','IV %',snap?'GEX unscaled':'GEX ₹','Eligibility'],...r.audit.map(v=>[fmt(v.strike),v.right,fmt(v.contracts),fmt(v.price),v.last,fmt(v.iv===null?null:v.iv*100),fmt(v.gex),v.reason])]){
-     const tr=el('tr');for(const value of row)tr.append(el(snap&&!table.childElementCount?'th':'td',value));table.append(tr);
+   type Leg=ReturnType<typeof import('../../backend/gex-dhan.ts').mcxBoard>['series'][number]['audit'][number];
+   const optionRows=r.audit.map(v=>{
+     const b=relayMCX?(v as Partial<Leg>).book:undefined;
+     const ladder=(rows:[number,number][])=>rows.map(([p,n])=>fmt(p)+' × '+fmt(n)).join(' · ');
+     return [fmt(v.strike),v.right,fmt(v.contracts),fmt(v.price),v.last,fmt(v.iv===null?null:v.iv*100),fmt(v.gex),v.reason,
+       ...relayMCX?(b?[clock(b.received),ladder(b.bids),ladder(b.asks)]:['—','—','—']):[]];
+   });
+   for(const row of [['Strike','Side','OI',relayMCX?'Mid':'LTP','Last trade IST','IV %',snap?'GEX unscaled':'GEX ₹','Eligibility',
+     ...relayMCX?['Book receipt IST','Bids × published qty','Asks × published qty']:[]],...optionRows]){
+     const tr=el('tr');for(const value of row)tr.append(el((snap||relayMCX)&&!table.childElementCount?'th':'td',value));table.append(tr);
    }
    };
    details.append(table);content.append(details);
