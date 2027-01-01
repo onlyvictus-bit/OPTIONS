@@ -77,25 +77,39 @@ export function markerTip(){
 
 // Cache display history only. A fresh, matched chain is required before reading it.
 // The timestamp index bounds disk use across instrument switches and browser sessions.
-let database:Promise<IDBDatabase>|undefined;
-function markerDatabase(){
- return database??=new Promise<IDBDatabase>((resolve,reject)=>{
-   const open=indexedDB.open('lmf-gex-observations-v1',1);
+const databases=new Map<string,Promise<IDBDatabase>>();
+function markerDatabase(session=false){
+ const name=session?'lmf-gex-session-v1':'lmf-gex-observations-v1';
+ const prior=databases.get(name);
+ if(prior)return prior;
+ const opening=new Promise<IDBDatabase>((resolve,reject)=>{
+   const open=indexedDB.open(name,1);
    open.onupgradeneeded=()=>{
      const store=open.result.createObjectStore('samples',{keyPath:['scope','at']});
      store.createIndex('time','at');
    };
-   open.onsuccess=()=>resolve(open.result);
+   open.onsuccess=()=>{
+     open.result.onversionchange=()=>{open.result.close();databases.delete(name);};
+     resolve(open.result);
+   };
    open.onerror=open.onblocked=()=>reject(Error('History storage unavailable'));
  });
+ databases.set(name,opening);
+ void opening.catch(()=>databases.delete(name));
+ return opening;
 }
 const horizon=61*60000;
+const day=86400000;
+export async function sessionKey(scope:string,contracts:readonly {key:string;strike:number;right:string;lot:number;tick:number}[]){
+ const keys=contracts.map(c=>JSON.stringify([c.key,c.strike,c.right,c.lot,c.tick])).sort();
+ return checksum(JSON.stringify([scope,keys]));
+}
 async function checksum(value:string){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
  return Array.from(new Uint8Array(digest)).join('.');
 }
-export async function saveMarker(scope:string,at:number,body:string|null){
- const db=await markerDatabase();
+export async function saveMarker(scope:string,at:number,body:string|null,session=false){
+ const db=await markerDatabase(session);
  const hash=await checksum(JSON.stringify([scope,at,body]));
  await new Promise<void>((resolve,reject)=>{
    const tx=db.transaction('samples','readwrite'),store=tx.objectStore('samples');
@@ -103,7 +117,7 @@ export async function saveMarker(scope:string,at:number,body:string|null){
    tx.onabort=()=>reject(tx.error);
    // A missing observation ends the preceding sample without erasing valid history.
    store.put({scope,at,body,hash});
-   const prune=store.index('time').openKeyCursor(IDBKeyRange.upperBound(at-horizon));
+   const prune=store.index('time').openKeyCursor(IDBKeyRange.upperBound(at-(session?day:horizon)));
    prune.onsuccess=()=>{const cursor=prune.result;if(cursor){store.delete(cursor.primaryKey);cursor.continue();}};
  });
 }
@@ -118,4 +132,33 @@ export async function loadMarkers(scope:string,at:number){
  const valid=await Promise.all(rows.map(async r=>Number.isSafeInteger(r.at)&&(r.body===null||typeof r.body==='string')&&
    r.hash===await checksum(JSON.stringify([scope,r.at,r.body]))));
  return rows.map((r,i)=>valid[i]?r:{at:r.at,body:null});
+}
+
+/** Newest first, limited pages. Keep reading older pages only while the display archive fits. */
+export async function* sessionPages(key:string,at:number){
+ const db=await markerDatabase(true);
+ const since=at-day;
+ let before=at-horizon+1;
+ for(;;){
+   const rows=await new Promise<{at:number;body:string|null;hash:string}[]>((resolve,reject)=>{
+     const batch:{at:number;body:string|null;hash:string}[]=[];
+     const q=db.transaction('samples').objectStore('samples').openCursor(
+       IDBKeyRange.bound([key,since],[key,before],true,true),'prev');
+     q.onsuccess=()=>{
+       const cursor=q.result;
+       if(!cursor){resolve(batch);return;}
+       batch.push(cursor.value);
+       if(batch.length===48)resolve(batch);else cursor.continue();
+     };
+     q.onerror=()=>reject(q.error);
+   });
+   if(!rows.length)return;
+   yield await Promise.all(rows.map(async r=>{
+     const ok=Number.isSafeInteger(r.at)&&(r.body===null||typeof r.body==='string')&&
+       r.hash===await checksum(JSON.stringify([key,r.at,r.body]));
+     return {at:r.at,body:ok?r.body:null,ok};
+   }));
+   before=rows[rows.length-1].at;
+   if(rows.length<48)return;
+ }
 }

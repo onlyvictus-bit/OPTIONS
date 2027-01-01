@@ -11,7 +11,7 @@ export type Frame={master:string;calendar:string;segment:string;id:string;asOf:s
   // a counter proves that this report has no hidden connection gap.
   sequence?:{domain:string;value:string;reset?:{previousDomain:string;reason:string}}};
 export type Universe=Omit<Chain,'id'|'asOf'|'spot'|'quotes'|'optionBooks'> & {
-  open:string;close:string;futureKey:string;futureEnd:string;futureTick:number;driftExpiry:string;
+  open:string;close:string;futureKey:string;futureEnd:string;futureTick:number;futureLot?:number;spotKey?:string;spotTick?:number;driftExpiry:string;
   
   maxBookSkewNs?:string; capture?:string; sequenceCoverage?:'unknown'|'complete'|'filtered'; filter?:string;
   sequenceResets?:{domain:string;previousDomain:string;asOf:string;value:string}[];

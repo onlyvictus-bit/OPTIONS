@@ -1,5 +1,5 @@
 import {flippedTheme,themeChange} from '../store.ts';
-import {exposureBounds,exposureWidth,paintExposure,liquidityOpacity,probeExposure,hideExposureTip} from '../gex-native.ts';
+import {paintSessionHeat,inspectExposure,exposureBounds,exposureWidth,paintExposure,liquidityOpacity,probeExposure,hideExposureTip} from '../gex-native.ts';
 import {strong,drawStrong} from '../strong-sr.ts';
 import { bookGlow, type HeatRenderer, type HeatStyle } from '../heatmap/gl.ts';
 import { HeatCanvas, heatRenderer } from '../heatmap/canvas.ts';
@@ -1307,10 +1307,11 @@ export class HeatPane {
       const rect=this.overlay.getBoundingClientRect(), x=event.clientX-rect.left-this.#left;
       const right=this.#w-AXIS_W;
       const size=exposureWidth(this.#paneW,this.store.state.marketId);
+      if(size)inspectExposure(x>=0&&x<this.plotW?this.view.tOf(x,this.plotW):undefined);
       if(size&&x>=right-size&&x<right)probeExposure(event.clientY-rect.top,this.plotH,this.view.p0,this.view.p1,event,(right-x)/size);
       else hideExposureTip();
     });
-    this.root.addEventListener('pointerleave',hideExposureTip);
+    this.root.addEventListener('pointerleave',()=>{hideExposureTip();inspectExposure();});
     window.addEventListener('mapper-fit-trading', () => this.fit());
     const frameExposure=(all:boolean)=>{
       const {marketId,mark}=this.store.state;
@@ -2531,6 +2532,7 @@ export class HeatPane {
     }
     this.#placeLiqLock(pw, ph);
     this.#placeLiqWho(ph);
+    paintSessionHeat(ctx,state.marketId,pw,ph,at=>v.xOf(at,pw),price=>v.yOf(price,ph),p.dark);
     // The PnL positions (under the tiers, while on): over the heatmap, under everything else drawn on it, the candles crisp in front.
     this.positionsLayer?.(ctx, pw, ph);
     // grid

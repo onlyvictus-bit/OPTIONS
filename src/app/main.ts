@@ -21,6 +21,7 @@ import { RESTORED_KEY, restoreResult } from './backup.ts';
 import { UiGlass } from './glass/ui-glass.ts';
 import { LiqRim, RIM_MIN_USD, rimHeight } from './glass/liq-rim.ts';
 import { Sounds } from './sound/sounds.ts';
+import { chimeNotes } from './sound/rules.ts';
 import { Alerts } from './sound/alerts.ts';
 import { Toolbar } from './toolbar.ts';
 import { StatusBar, venueSummary } from './statusbar.ts';
@@ -107,6 +108,7 @@ import { BarsRangeSummary } from './range/bars-lines.ts';
 import { deltaIds } from './delta/flows.ts';
 import { startDevice, onLayoutMode, isCoarse, isPhone, layoutMode, compactBar } from './device.ts';
 import './styles.css';
+import './gex-desk.css';
 import './levels-control.css';
 import './plus/key.css';
 import './mobile.css';
@@ -247,7 +249,7 @@ async function main(): Promise<void> {
       choice.coin.coin=market.symbol;
       choice.coin.price=bootstrap.markPrice;
     }
-    store.set({marketId:'',units:'coin',disabledVenues:[],...(!returning?{timeframe:'1m',show:{...store.state.show,depth:true}}:{})});
+    store.set({marketId:'',units:'coin',disabledVenues:[],...(!returning?{timeframe:'1m',show:{...store.state.show,depth:params.get('feed')!=='orb'||window.innerHeight>=940}}:{})});
   }
   // Local server heatmap gap-healing: fills unrecorded BTC downtime windows from the archive's depth + LT tiles (fill-only, lazy).
   const tileHealer = source.kind === 'server' && choice.coin.coin === 'BTC' && historyUrl('BTC') ? new TileGapHealer(source, { base: historyUrl('BTC') }) : null;
@@ -827,6 +829,10 @@ async function main(): Promise<void> {
   const alerts = new Alerts(store, hub.flow, sounds.engine, Date.now, (ids, from) => { void hub.ensureFlow(ids, from); }, (ids, from, to) => mapFirst.then(() => hub.source.columns(ids, from, to, 60_000)));
   // Sealed Indian replay is simulation-only, including when its seek slider is at Latest.
   const offlineReplay = Boolean(import.meta.env.VITE_DHAN && params.get('feed') === 'raw');
+  // GEX is a local, opt-in sound. Never send a trade rule or a notification.
+  if(!offlineReplay&&params.get('feed')==='orb')window.addEventListener('mapper-gex-chime',event=>{
+    if(!document.hidden&&store.state.sounds.on&&sounds.engine.play(chimeNotes(store.state.sounds.volume)))event.preventDefault();
+  });
   toolbar.attachAlerts(alerts);
   if (!offlineReplay) alerts.start();
   // Notify (notify/): the alerts as a pop-up on this computer and as messages to a phone, sent by this tab while it holds the coin's role.

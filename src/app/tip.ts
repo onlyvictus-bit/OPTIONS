@@ -105,6 +105,7 @@ export function installTips(doc: Document = document, keyCaps: (shortcut: string
   const canPopover = typeof box.showPopover === 'function';
   if (canPopover) box.popover = 'manual';
   doc.body.append(box);
+  let pending: HTMLElement | null = null;
   let current: HTMLElement | null = null, timer = 0, watcher: MutationObserver | null = null, visible = false, lastShown = 0;
   /** A long press in progress, the element a finger is holding a tip for, the touch tip's own hide timer, and the click after a long press that is to be swallowed. */
   let press: { node: HTMLElement; x: number; y: number; id: number } | null = null, held: HTMLElement | null = null, touchTip = false, touchHide = 0;
@@ -158,7 +159,7 @@ export function installTips(doc: Document = document, keyCaps: (shortcut: string
     box.style.left = `${Math.round(at.left)}px`; box.style.top = `${Math.round(at.top)}px`;
   };
   const hide = (): void => {
-    window.clearTimeout(timer); timer = 0; window.clearTimeout(touchHide); touchHide = 0; touchTip = false; watcher?.disconnect(); watcher = null; current = null;
+    window.clearTimeout(timer); timer = 0; pending = null; window.clearTimeout(touchHide); touchHide = 0; touchTip = false; watcher?.disconnect(); watcher = null; current = null;
     if (!visible) return;
     visible = false; lastShown = Date.now(); box.classList.remove('on'); box.style.maxWidth = '';
     if (canPopover && box.matches(':popover-open')) box.hidePopover();
@@ -218,7 +219,13 @@ export function installTips(doc: Document = document, keyCaps: (shortcut: string
     }
   };
   // The tip a finger opened stays when focus moves (the browser moves it when it sends that click); the next touch closes it.
-  const blurred = (): void => { if (!touchTip) hide(); };
+  const blurred = (event: FocusEvent): void => {
+    // Menu rows focus on pointerenter. The previous row blurs after pointerover
+    // has already scheduled or shown the next row's hint.
+    const next = pending ?? current;
+    if (next && event.relatedTarget === next && next.closest('.menu')) return;
+    if (!touchTip) hide();
+  };
 
   const over = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') return;
@@ -233,7 +240,11 @@ export function installTips(doc: Document = document, keyCaps: (shortcut: string
     hide();
     if (!node || !allowed) return;
     // Once a tooltip has been seen, the next one follows at once, as when a toolbar is being scanned.
-    if (Date.now() - lastShown < FOLLOW_MS) show(node); else timer = window.setTimeout(() => show(node), SHOW_DELAY_MS);
+    if (Date.now() - lastShown < FOLLOW_MS) show(node);
+    else {
+      pending = node;
+      timer = window.setTimeout(() => { pending = null; show(node); }, SHOW_DELAY_MS);
+    }
   };
   const focus = (event: FocusEvent): void => {
     const node = target(event);

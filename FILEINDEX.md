@@ -1,5 +1,11 @@
 # OPTIONS file index
 
+## P0 offline recheck · 30 December 2026 IST · partial
+
+Base d8ee6e9 matched public main. Both static entries remained index-FNDTHvqo.js. Fresh index-CAzQ1His.js matched all 78 files of the isolated candidate. No runtime change. See the local P0-offline-evidence.zip in the 2026-12-30 continuation outputs.
+
+The native chart uses src/app/dhan-source.ts and src/app/gex-native.ts for the ORB mount, strike controls, profile, historical layers and quote-only gate. backend/gex-mcx.ts owns paired fitting, interval checks and dated records. backend/orb20.py checks the selected pair. backend/phase26_server.py serves ring health only when mounted. The external study is independent of both static roots.
+
 ## GOLD study update · index-Co5o5iTY.js
 
 `backend/gex-mcx.ts` validates same-contract interval counters, paired fits and optional quote sizes. `backend/gex-study.ts` accepts separately inverted ATM leg IVs for the existing five-factor score. `src/app/gex-native.ts` connects fresh receipts to chart studies. `src/app/dhan-source.ts` anchors the opening range to completed bars. See `tests/gex-mcx.test.mts` and `docs/fable/PLAN.md` for tests and limits.
@@ -2007,3 +2013,133 @@ The local checkpoint recorded 303 passing regression checks and two archive runs
 | [work/options_fileindex.py](work/options_fileindex.py) | Rebuild the GitHub OPTIONS index from staged files and check document links. | 10,310 | 40e4e3681bb3 |
 
 [Contents](#contents)
+
+## One Chart • 31 December 2026 • isolated India build index-Zj_7j5PH.js
+
+- src/app/gex-one.ts and gex-scenario.worker.ts handle signed rankings, event checks, durations and frozen changes using the existing pricing engine.
+- src/app/gex-desk.ts and gex-desk.css add the Guide, Moments, lower strips and sampled book. gex-native.ts and panes/heat-pane.ts own the chart joins and transforms.
+- src/app/gex-cockpit-model.ts, gex-cockpit.ts, dhan-source.ts, main.ts, orb-candles.ts and sound/alerts.ts integrate range, ranking, source labels, layout and the currency guard.
+- tests/gex-one.test.mts and tests/gex-mcx.test.mts exercise boundaries and scenario invariants. src/app/news/entries/2026-12-31-india-chart.json is a local announcement candidate. Check the publication date before release.
+Evidence in 2026-12-30/approved-continue-the-existing-options-gex/outputs/One-Chart-verification.html and One-Chart-offline-evidence.zip. The companion trace retains all 2,886 original IDs.
+
+## One Chart local publication • 31 December 2026 at 17:22 IST
+
+The approved frontend index-Zj_7j5PH.js was published on 18108 and 63863. Each served 79/79 tested files byte-for-byte. The 63863 HTML wrapper was preserved. Prior entry index-FNDTHvqo.js remains available. Rollback on isolated copies restored all 315 and 222 original file hashes, retaining inert additional bundles. No live switchback or service restart. This supersedes the earlier publication status only.
+
+Chromium loaded both pages with market traffic intercepted. Historical GOLD replay delivered 74 frames and three chain updates. Captured SILVER matched. CRUDEOIL correctly withheld exposure and selected the 7,200 quote pair. Tests covered seven main chart and ten analytics selections, four synthetic cash/index cases and mismatched exchange rejection. 218 focused and 224 original chart tests passed. Live stock GEX is blocked here. The expected pinned cash publication route is absent in backend/orb20.py and a HEAD probe returned 404. No live broker verification, real order flow, monetary GEX, full-session proof or production certification. Existing evidence gates remain closed.
+Evidence in 2026-12-30/approved-continue-the-existing-options-gex/outputs/One-Chart-publication.md and One-Chart-publication-evidence.zip. Full pre-publication backup in One-Chart-before-publication.zip.
+
+## India data candidate • 31 December 2026
+
+- scripts/gex-session.mts and backend/orb20.py carry approved reports to the optional local equity route. backend/test_orb20.py and tests/gex-dhan.test.mts cover publication and rejection paths.
+- backend/gex-mcx.ts, scripts/gex-mcx.mts, src/app/cvd/burst.ts, src/app/gex-native.ts and tests/gex-mcx.test.mts cover the depth, unit and classified tape checks. GEX-OFFLINE.md describes inputs, privileges and limits.
+- GEX-Requirement-Trace.csv in 2026-12-27/re/outputs retains prior status and adds individual evidence for this candidate.
+
+Evidence and SHA-256 recovery files in 2026-12-30/approved-continue-the-existing-options-gex/outputs/India-data-evidence.zip. See India-data-verification.md beside the ZIP. These are local source changes only. The previous localhost publication is unchanged.
+
+## 31 December 2026 • Published index-BmlbMBOM.js
+
+The estimated-flow record reader is in backend/gex-mcx.ts with CLI scripts/gex-mcx.mts, Check records in src/app/gex-native.ts and tests/gex-mcx.test.mts. Release news is in src/app/news/entries/2026-12-31-india-flow.json. The 18108 launcher is work/active-chart-host.py in the 2026-12-30/approved-continue-the-existing-options-gex workspace. The earlier 63863 wrapper remains. Preserve the launcher and active-chart-state.json in that workspace. Do not replay historical launch or publication scripts. The external trace adds 13 live evidence notes. See outputs/India-live-verification.md, India-live-evidence.zip, India-activation-backup.zip and Live-GOLD-activity.csv in that workspace.
+
+## Local One Chart P0 continuation • index-Dd1As7qG.js
+
+- scripts/gex-session.mts checks within-stream cash identity and ordinals. tests/gex-dhan.test.mts covers the private writer.
+- backend/gex-mcx.ts, scripts/gex-mcx.mts and tests/gex-mcx.test.mts cover depth-batch, OI revisions and repeated last-trade times.
+- src/app/gex-one.ts, gex-native.ts, gex-desk.ts and tests/gex-one.test.mts cover compact history, pressure, alerts, range and Zero Curve inspection.
+- backend/gex-paper.ts and tests/gex-paper.test.mts validate observed exit terms, quote and expiry.
+- GEX-OFFLINE.md explains record contracts. See One-Chart-P0-report.md and One-Chart-P0-evidence.zip in the 2026-12-30 One Chart workspace outputs.
+
+
+### One Chart session and flow review · 31 December 2026 IST · index-mgDgV0M0.js
+
+src/app/gex-markers.ts stores two retention windows. gex-one.ts validates compact restore and matches flow files. gex-native.ts and gex-desk.ts bind the historical review, opt-in alert and markers. main.ts uses the existing sound engine. dhan-source.ts supplies every completed minute. backend/gex-mcx.ts and scripts/gex-mcx.mts validate classified futures or paired estimates. See tests/gex-one.test.mts and tests/gex-mcx.test.mts. Local evidence is in One-Chart-session-evidence.zip.
+
+
+### One Chart publication · 31 December 2026 IST · mgDgV0M0
+
+Published index-mgDgV0M0.js to both charts. Retained all previous non-HTML assets. Backup and isolated reversal verified for both. 79 HTTP files per host matched the approved build. Native direct and embedded Chromium, 14 tabs, 17 control round trips, drawing toolbar, history, scenarios and market fixtures passed. Data and sockets intercepted. Genuine publisher, depth, units, live flow, paper gates and full-session behavior remain outside this publication proof. See One-Chart-mgDgV0M0-report.md and One-Chart-mgDgV0M0-evidence.zip.
+
+
+### One Chart More menu and hints (CZRh2eON, isolated)
+
+The 63863 raw dashboard in src/app/gex-cockpit.ts uses the existing menu and tooltip system for import, reload, research mode and close. The original launcher can still find Relay copy. src/app/tip.ts preserves the next menu hint when pointer movement transfers focus. tests/app-tip.test.mts covers delayed and immediate hints and dismissal. The previous build lacked More. The first candidate lost the second hint. The fixed candidate passed 8 tooltip tests, 813 regression tests, TypeScript and Vite (large chunk warning). Intercepted Chromium verified all six hint texts, the four actions, one automatic research load, keyboard controls, 14 tabs and menu bounds at 1536, 1024 and 390 pixels wide. The browser test targets the dashboard navigation to distinguish it from the launcher. Saved GOLD and synthetic replay stayed separate. No deployment or live verification. Evidence and rollback copies in One-Chart-header-evidence.zip.
+
+### 63863 header published on 2026-12-31
+
+Activated index-CZRh2eON.js only on 63863. Verified backup of 260 files, rollback rehearsal, 79 served files and Chromium menu actions with intercepted market data. Native iframe navigation verified with 18108 unchanged. See work/header-published.log, work/header-rollout/served.json and outputs/One-Chart-header-63863-backup.zip in the 2026-12-30 project.
+
+
+### 63863 compact chart header CeWoUdWw
+
+Published on 63863 only. src/app/gex-cockpit.ts and src/app/gex-edge.css move full chart and restore into the header and Open 18108 into More. Browser check with intercepted market data verified hints, new tab URL, Escape, restore, single chart connection and 34 extra pixels at 807 by 686. All 14 tabs passed in isolation, 813 tests passed and TypeScript passed. Rollback restored all 272 prior files in rehearsal. Verified 79 served assets. See work/row-published.log, work/row-publish.log and outputs/One-Chart-row-63863-backup.zip in the 2026-12-30 workspace.
+
+
+### One Chart calendar verification | 2027-01-01 IST
+
+backend/orb20.py reuses dated sessions in resolve_calendar, validates book time and filters completed_minutes. backend/test_orb20.py adds calendar_refresh_checks and calendar_continuity. One-Chart-calendar-evidence.zip contains logs, screenshots and reversible OPTIONS and isolated Trade Vision patches. No relay files were changed.
+
+
+### Chart-only activation results | 1 January 2027 IST
+
+One-Chart-18108-live-evidence.zip contains the 1 January 2027 browser results, history calculations and chart status checks. The running copy in work/calendar-launch/release matches backend/orb20.py. Private recovery data is in work/calendar-launch/chart-backup.zip in the 2026-12-30 One Chart workspace.
+
+
+### Premium and decision panels | candidate CYBcU9uz
+
+gex-cockpit-model.ts premiumLadder is shared by Replay and One Chart. gex-native.ts premiumView and guideEvidence bind the original chart. gex-desk.ts and CSS render panels. gex-mcx.ts retains up to eight assigned observations for file review. See One-Chart-panels-evidence.zip.
+
+### Panels published 2027-01-01 IST - One-Chart-panels-published.zip
+
+Deployment evidence for both panel views, screenshots, HTTP manifests and isolated rollback. See work/panels-published/both-before.zip for the backup in the 2026-12-30 workspace.
+
+### GOLD live check 2027-01-01 IST - GOLD-panel-check.zip
+
+GOLD-panel-check.md and ZIP in 2026-12-30 workspace outputs. Source patch, live passive observations, build, tests and isolated screenshots.
+
+### Shared option delivery 2027-01-01 IST - One-Chart-shared-options.zip
+
+Shared option host, native page routing, tape validator, test evidence and reversible source patch in the 2026-12-30 workspace. See One-Chart-shared-options.md.
+
+
+### Local chart publication and isolated switching | 1 January 2027
+
+Published index-Bys7eiA7.js to 18108 and 63863. HTTP verification 79/79 per site, including the dashboard shell transform. Rollback rehearsed on isolated copies. Only 18108 restarted (9572 to 32784), 63863 stayed on 17004. Historical SBIN last sampled candle OHLC matched at four intervals. Both chart UIs handled six isolated selections. Live SBIN remained stale at sequence 134659 at 17:04:50 IST. No cash publisher, independent MCX handoff or genuine trade feed. No live switch. See One-Chart-sync-published.md and One-Chart-sync-evidence.zip.
+
+
+### CE and PE visibility verification | 1 January 2027
+
+Published India entry index-CY-MUcQx.js to 18108 and 63863 without restarting either host. Both sites matched all 79 HTTP assets. Rehearsed rollback on isolated copies, 79/79 per site. Premium opens by default at 1300px or wider, including when quotes are unavailable. The CE and PE shortcuts expose reported bid × ask depth counts and recent print counts or unavailable states. The chart selection identifies the instrument separately from the option contract. Verified both localhost UIs at 510, 830 and 1600px with stale SBIN and no live market requests. Tested 12 linked views and Replay separation. Captured GOLD and simulated books/prints passed isolated switching and withdrawal. TypeScript and 114 regression tests passed. Stale SBIN, missing publishers and live trade availability remain unresolved. See One-Chart-visible-evidence.zip.
+
+
+### Linked chart selection | 1 January 2027 | offline candidate
+Distribution and mapping in backend/gex-dhan.ts, backend/gex-session.ts, scripts/gex-session.mts, backend/orb20.py. Trade validation in backend/gex-mcx.ts. Linked chart state in src/app/dhan-source.ts, gex-native.ts and gex-desk.ts. Tests in backend/test_orb20.py and tests/gex-dhan.test.mts. See One-Chart-linked.md for evidence and live blockers.
+
+
+### One Chart after-hours publication 2027-01-01 · index-CAfhnxTG.js
+src/app/gex-desk.css and src/app/gex-native.ts cover the no-book panel fallback. One-Chart-after-hours.zip contains the browser and release evidence. The preview is isolated.
+
+
+### Independent Dhan handoff · 2027-01-01 offline integration
+- backend/gex-dhan.ts
+- backend/gex-mcx.ts
+- backend/orb20.py
+- backend/gex_provider.py
+- backend/gex-provider-books.ts
+- backend/gex-provider-mcx.ts
+- scripts/gex-session.mts
+- scripts/gex-follow.mts
+- src/app/gex-native.ts
+- src/app/gex-desk.ts
+- tests/gex-dhan.test.mts
+- tests/gex-provider-books.test.mts
+- tests/gex-provider-mcx.test.mts
+- backend/test_gex_provider.py
+See Independent-provider-verification.md for producer, consumer and test boundaries.
+
+
+### Published India frontend · 2027-01-01 21:04 IST · index-B82z5I-a.js
+Chart-publication-evidence.zip contains release manifests, verification logs and browser screenshots. Private backups remain in work/chart-release.
+
+## SBIN after-hours verification 2027-01-01
+
+backend/orb20.py and backend/test_orb20.py cover archive identity, closed minutes and chart-only persistence. backend/gex_provider.py and backend/test_gex_provider.py reuse the ORB history downloader. See SBIN-candle-check.md and SBIN-candle-check.zip. Both localhost charts restored 19 sampled minutes after 18108 restart and refresh. Full provider history, independent activation and live recovery remain pending.

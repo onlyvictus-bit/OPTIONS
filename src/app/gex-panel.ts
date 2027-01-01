@@ -121,6 +121,15 @@ export function mountGex(nav:HTMLElement,cursor:()=>GexCursor|null=()=>null){
     finally{dock.disabled=false;}
   });
   dock.style.cssText=open.style.cssText;
+  if(location.origin==='http://127.0.0.1:63863'&&new URLSearchParams(location.search).get('feed')==='raw'){
+    const live=button('LIVE',async()=>{
+      const {openCockpit}=await import('./gex-cockpit.ts');
+      openCockpit(nav,cursor,true);
+    });
+    live.style.cssText=open.style.cssText+';font-weight:700;color:#75f4cc';
+    live.title='Open ORB • show saved candles if disconnected';
+    nav.append(live);
+  }
   nav.append(dock,open);
   function show(){
     if(document.getElementById('gex-session'))return;

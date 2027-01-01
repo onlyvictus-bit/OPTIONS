@@ -1,4 +1,5 @@
-import {compareExecution,reconcileCharges,premiumOrderCharges,estimateDhanRoundTrip,type DhanTariff} from './gex-paper.ts';
+import {quantityBurst} from '../src/app/cvd/burst.ts';
+import {classifiedTape,compareExecution,reconcileCharges,premiumOrderCharges,estimateDhanRoundTrip,type DhanTariff} from './gex-paper.ts';
 import {gammaGexScore,type GammaGexOption} from './gex-study.ts';
 import {maxPain,black76,impliedVolatility,summarizeFuture} from './gex.ts';
 
@@ -176,17 +177,25 @@ function quoteTradeClock(value:unknown,receipt:number){
  check(Number.isSafeInteger(t)&&new Date(t+19800000).toISOString().slice(0,19)===iso&&t<=receipt,'invalid quote trade time');
  return t;
 }
-export function commodityDepth(raw:unknown,expected:CommoditySelection,ticks:readonly number[],now:number){
- const r=raw as CommoditySelection&{received_at_ms:number;books:Record<string,{last_trade_time?:unknown;bids:unknown;asks:unknown}>};
- const ids=[expected.future,expected.ce,expected.pe],received=r.received_at_ms;
- check(Object.entries(expected).every(([key,value])=>r[key as keyof CommoditySelection]===value)&&
-   ids.every(k=>/^[1-9]\d*$/.test(k))&&new Set(ids).size===3&&Object.keys(r.books).length===3&&
-   Number.isSafeInteger(received)&&Number.isSafeInteger(now)&&received>=expected.chainAt&&
-   received<=now&&now-received<=depthLifetime,'stale or mismatched quote batch');
- return ids.map((key,index)=>{
-   const x=r.books[key],tick=ticks[index];
-   check(x&&Number.isFinite(tick)&&tick>0,'missing quote or tick');
-   function ladder(side:unknown,dir:number){
+// Both independent market inputs use identical execution identity and clock checks.
+export function optionPrints(items:unknown,key:string,tick:number,received:number,now:number){
+     check(Number.isSafeInteger(received)&&Number.isSafeInteger(now)&&received<=now&&
+           Number.isFinite(tick)&&tick>0,'invalid execution clock or tick');
+     check(Array.isArray(items)&&items.length<=128,'invalid execution window');
+     const ids=new Set<string>();
+     let prior=0;
+     return items.map((item:unknown)=>{
+       check(!!item&&typeof item==='object'&&Object.keys(item).sort().join(',')==='at,id,key,price,qty','invalid print fields');
+       const {key:contract,id,at,price,qty}=item as {key:string;id:string;at:number;price:number;qty:number};
+       check(contract===key&&typeof id==='string'&&/^[a-zA-Z0-9_.:-]{1,80}$/.test(id)&&!ids.has(id)&&
+         Number.isSafeInteger(at)&&at>=prior&&at<=received&&now-at<=depthLifetime&&
+         Number.isFinite(price)&&price>0&&Number.isSafeInteger(Math.round(price/tick))&&Math.abs(price/tick-Math.round(price/tick))<1e-6&&
+         Number.isSafeInteger(qty)&&qty>0&&qty<=0xffffffff,'invalid or repeated option print');
+       ids.add(id);prior=at;
+       return {key,id,at,price,qty};
+     }).slice(-8);
+}
+export function quoteLadder(side:unknown,dir:number,tick:number){
      check(Array.isArray(side)&&side.length<=5,'invalid quote depth');
      let previous=0;
      return side.map((item):[number,number]=>{
@@ -198,19 +207,178 @@ export function commodityDepth(raw:unknown,expected:CommoditySelection,ticks:rea
        previous=px;return [px,size];
      });
    }
-   const bids=ladder(x.bids,-1),asks=ladder(x.asks,1);
+
+// Dhan Full carries the latest trade fields, not an execution identifier or an aggressor flag.
+export type LatestTrade={at:number;price:number;quantity:number;received:number;volume:number};
+export function observedTrades(raw:unknown,tick:number,now:number):LatestTrade[]{
+ check(Array.isArray(raw)&&raw.length<=128&&Number.isSafeInteger(now)&&Number.isFinite(tick)&&tick>0,'invalid observed trades');
+ let time=0,receipt=0,total=0;
+ return raw.map(x=>{
+   const {at,price,quantity,received,volume}=x as LatestTrade;
+   check([at,quantity,received,volume].every(v=>Number.isSafeInteger(v)&&v>0)&&at>=time&&at<=received&&received>=receipt&&
+     received<=now&&received-at<=depthLifetime&&volume>total&&volume<=0xffffffff&&quantity<=Math.min(volume,65535)&&
+     Number.isFinite(price)&&price>0&&Number.isSafeInteger(Math.round(price/tick))&&Math.abs(price/tick-Math.round(price/tick))<1e-6,
+     'invalid last trade observation');
+   time=at;receipt=received;total=volume;
+   return {at,price,quantity,received,volume};
+ }).filter(t=>now-t.at<=depthLifetime);
+}
+export function commodityDepth(raw:unknown,expected:CommoditySelection,ticks:readonly number[],now:number){
+ const r=raw as CommoditySelection&{received_at_ms:number;books:Record<string,{last_trade_time?:unknown;bids:unknown;asks:unknown;trades?:unknown;received_at_ms?:number;lastTrades?:unknown}>};
+ const ids=[expected.future,expected.ce,expected.pe],received=r.received_at_ms;
+ check(Object.entries(expected).every(([key,value])=>r[key as keyof CommoditySelection]===value)&&
+   ids.every(k=>/^[1-9]\d*$/.test(k))&&new Set(ids).size===3&&Object.keys(r.books).length===3&&
+   Number.isSafeInteger(received)&&Number.isSafeInteger(now)&&Number.isSafeInteger(expected.chainAt)&&expected.chainAt>0&&
+   now-expected.chainAt<60000&&received>=expected.chainAt&&
+   received<=now&&now-received<=depthLifetime,'stale or mismatched quote batch');
+ return ids.map((key,index)=>{
+   const x=r.books[key],tick=ticks[index];
+   check(x&&Number.isFinite(tick)&&tick>0,'missing quote or tick');
+   const bids=quoteLadder(x.bids,-1,tick),asks=quoteLadder(x.asks,1,tick);
    check(!bids.length||!asks.length||bids[0][0]<asks[0][0],'crossed quote');
-   return {key,received,last:quoteTradeClock(x.last_trade_time,received),bids,asks};
+   // A bounded set of source-identified executions, never inferred from LTP,
+   // last trade time, volume, or changes in depth. Do not infer aggressor side.
+   const clock=x.received_at_ms===undefined?received:x.received_at_ms;
+   check(Number.isSafeInteger(clock)&&clock>0&&clock<=received&&now-clock<=depthLifetime,'stale individual book');
+   if(x.trades!==undefined||x.lastTrades!==undefined)check(index!==0,'future is not an option tape');
+   const observed=x.lastTrades===undefined?undefined:observedTrades(x.lastTrades,tick,clock).filter(t=>now-t.at<=depthLifetime);
+   const trades=x.trades===undefined?undefined:optionPrints(x.trades,key,tick,clock,now);
+   return {key,received:clock,last:quoteTradeClock(x.last_trade_time,clock),bids,asks,...(observed?{lastTrades:observed}:{}),...(trades?{trades}:{})};
  });
 }
 
 // Normalized rows from dated final extracts only. A match is diagnostic. It
 // cannot establish the source authenticity or turn on a cash GEX multiplier.
-type OiRow={day:string;symbol:string;expiry:string;strike:number;right:string;oi:number;source:string;stage:string;unit?:string};
+type OiRow={day:string;symbol:string;expiry:string;strike:number;right:string;oi:number;source:string;stage:string;unit?:string;revision?:string};
+// Diagnostics describe submitted observations only. Never apply a fitted
+// ratio to live risk, premiums, position sizing or monetary exposure.
+function observedScale(pairs:[number,number][],pairedDays:number,complete:boolean){
+ const values=new Set<number>();
+ let valid=complete&&pairedDays>=2;
+ for(const [quantity,lots] of pairs){
+   if(!quantity&&!lots)continue;
+   if(!lots||!quantity||quantity%lots!==0){valid=false;continue;}
+   values.add(quantity/lots);
+ }
+ return {pairedDays,reportedPerLot:valid&&values.size===1?[...values][0]:null,verified:false as const};
+}
+type DepthUnitRow=Omit<OiRow,'stage'|'oi'>&{id:string;revision:string;time:string;side:string;level:number;tick:number;price:number;quantity:number};
+export function compareDepthUnits(dhan:DepthUnitRow[],mcx:DepthUnitRow[]){
+ const first=dhan[0];
+ check(Array.isArray(dhan)&&Array.isArray(mcx)&&first&&mcx.length,'missing independent depth copies');
+ function index(rows:DepthUnitRow[],official:boolean){
+   const out=new Map<string,DepthUnitRow>();
+   for(const r of rows){
+     const time=Number(BigInt(r.time)/1000000n);
+     check(typeof r.time==='string'&&/^[1-9]\d{0,18}$/.test(r.time)&&
+       new Date(time+19800000).toISOString().slice(0,10)===r.day&&r.day<=r.expiry&&
+       /^\d{4}-\d\d-\d\d$/.test(r.expiry)&&new Date(r.expiry).toISOString().startsWith(r.expiry)&&
+       r.symbol.trim()&&r.symbol===first.symbol&&r.revision.trim()&&r.revision===first.revision&&
+       typeof r.id==='string'&&/^[1-9]\d{0,14}$/.test(r.id)&&Number.isFinite(r.strike)&&r.strike>0&&
+       ['CE','PE'].includes(r.right)&&['bid','ask'].includes(r.side)&&Number.isInteger(r.level)&&r.level>=1&&r.level<=5&&
+       Number.isFinite(r.tick)&&r.tick>0&&Number.isFinite(r.price)&&r.price>0&&
+       Number.isSafeInteger(Math.round(r.price/r.tick))&&Math.abs(r.price/r.tick-Math.round(r.price/r.tick))<1e-6&&
+       Number.isSafeInteger(r.quantity)&&r.quantity>0&&r.source.trim()&&(!official||r.unit==='lots'),'invalid depth evidence');
+     const k=JSON.stringify([r.time,r.id,r.right,r.side,r.level]);
+     check(!out.has(k),'duplicate depth record');
+     out.set(k,r);
+   }
+   for(const r of out.values()){
+     const other=(side:string,n:number)=>out.get(JSON.stringify([r.time,r.id,r.right,side,n]));
+     const ask=other('ask',r.level);
+     if(ask&&r.side==='bid')check(r.price<ask.price,'crossed depth evidence');
+     for(let i=1;i<r.level;i++){
+       const prev=other(r.side,i);
+       if(prev)check(r.side==='bid'?prev.price>r.price:prev.price<r.price,'unordered depth evidence');
+     }
+   }
+   return out;
+ }
+ const left=index(dhan,false),right=index(mcx,true),samples:[number,number][]=[],groups=new Map<string,Map<string,string>>();
+ for(const [key,a] of left){
+   const b=right.get(key);
+   if(!b||a.price!==b.price||a.tick!==b.tick||a.expiry!==b.expiry||a.strike!==b.strike)continue;
+   check(a.source.trim()!==b.source.trim(),'same depth source');
+   samples.push([a.quantity,b.quantity]);
+   const k=JSON.stringify([a.day,a.time,a.expiry,a.strike,a.level]);
+   const group=groups.get(k)??new Map<string,string>();
+   check(!group.has(a.right+a.side),'ambiguous depth contract');
+   group.set(a.right+a.side,a.id);groups.set(k,group);
+ }
+ const days=new Set<string>();
+ for(const [key,g] of groups)if(g.size===4&&g.get('CEbid')===g.get('CEask')&&g.get('PEbid')===g.get('PEask')&&g.get('CEbid')!==g.get('PEbid'))days.add(JSON.parse(key)[0]);
+ const complete=left.size===right.size&&samples.length===left.size;
+ return {kind:'depth-units' as const,rows:samples.length,pairedDays:[...days].sort(),unmatched:left.size+right.size-2*samples.length,
+   verified:false as const,scale:observedScale(samples,days.size,complete)};
+}
+type SideTape={right:string;key:string;tick:number;first:string;last:string;trades:Parameters<typeof classifiedTape>[0]};
+type TapeAudit={segment:string;symbol:string;expiry:string;strike:number;classification:string;coverage:string;source:string;
+ unit:string;start:string;through:string;ce:SideTape;pe:SideTape;policy:{reference:string;windowSec:number;baselineSec:number;k:number;minQuantity:number}};
+// The general two-sided detector also catches an unusually quiet window.
+// For the Indian flow overlay require an excursion in the direction shown.
+function flowSpike(...args:Parameters<typeof quantityBurst>){
+ const hit=quantityBurst(...args);
+ return hit&&Math.sign(hit.z)===Math.sign(hit.delta)?
+   {delta:hit.delta,z:Number.isFinite(hit.z)?hit.z:null,windowSec:hit.windowSec}:null;
+}
+function checkTapeLeg(leg:SideTape,right:string,segment:string,start:bigint,end:bigint){
+ const valid=(v:string)=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v);
+   check(leg.right===right&&new RegExp('^'+segment+':[1-9][0-9]{0,14}$').test(leg.key)&&
+     Array.isArray(leg.trades)&&leg.trades.length>0&&leg.trades.length<=100000&&valid(leg.first)&&valid(leg.last)&&
+     leg.trades[0].sequence===leg.first&&leg.trades.at(-1)?.sequence===leg.last,'unbound option tape');
+   const tape=classifiedTape(leg.trades,leg.key,start,end,leg.tick);
+   check(tape.count===leg.trades.length&&BigInt(tape.count)===BigInt(leg.last)-BigInt(leg.first)+1n,'missing or duplicate print');
+ return tape;
+}
+function futuresTape(value:unknown){
+ const t=value as Omit<TapeAudit,'ce'|'pe'|'strike'|'policy'>&{contract:SideTape};
+ check(t.classification==='venue-side'&&t.coverage==='complete'&&t.source.trim()&&t.unit==='reported'&&
+   ['MCX_COMM','NSE_FNO','BSE_FNO'].includes(t.segment)&&t.symbol.trim()&&
+   [t.start,t.through].every(v=>typeof v==='string'&&/^[1-9]\d{18}$/.test(v)),'unqualified futures tape');
+ const start=BigInt(t.start),end=BigInt(t.through);
+ const day=(v:bigint)=>new Date(Number(v/1000000n)+19800000).toISOString().slice(0,10);
+ check(day(start)===day(end)&&day(end)<=t.expiry&&/^\d{4}-\d\d-\d\d$/.test(t.expiry)&&
+   new Date(t.expiry).toISOString().startsWith(t.expiry),'invalid futures date');
+ const {buy,sell,delta,count}=checkTapeLeg(t.contract,'FUT',t.segment,start,end);
+ return {kind:'futures-tape' as const,verified:false as const,key:t.contract.key,symbol:t.symbol,expiry:t.expiry,
+   start:t.start,through:t.through,count,buy,sell,delta};
+}
+// Offline tests or independent venue-side records only. Dhan LTT, LTQ,
+// OI, L1 changes and cumulative volume cannot identify trade aggressors.
+export function optionFlowAudit(value:unknown){
+ const t=value as TapeAudit,p=t.policy;
+ const {windowSec:w,baselineSec:b,k,minQuantity}=p;
+ const valid=(v:string)=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v);
+ const second=1000000000n;
+ check(t.classification==='venue-side'&&t.coverage==='complete'&&t.source.trim()&&t.unit==='reported'&&p.reference.trim()&&
+   ['MCX_COMM','NSE_FNO','BSE_FNO'].includes(t.segment)&&t.symbol.trim()&&Number.isFinite(t.strike)&&t.strike>0&&
+   valid(t.start)&&valid(t.through)&&[w,b,minQuantity].every(v=>Number.isSafeInteger(v)&&v>0)&&
+   b%w===0&&b/w>=12&&b+w<=86400&&Number.isFinite(k)&&k>0&&t.ce.key!==t.pe.key,'unqualified tape or burst settings');
+ const start=BigInt(t.start),end=BigInt(t.through);
+ const date=(v:bigint)=>new Date(Number(v/1000000n)+19800000).toISOString().slice(0,10);
+ check(end-start===BigInt(w+b)*second&&end%second===0n&&date(start)===date(end)&&date(end)<=t.expiry&&
+   /^\d{4}-\d\d-\d\d$/.test(t.expiry)&&new Date(t.expiry).toISOString().startsWith(t.expiry),'invalid option window');
+ function audit(leg:SideTape,right:string){
+   const tape=checkTapeLeg(leg,right,t.segment,start,end);
+   // Right-closed bins match the classified tape window (start, through].
+   const sums=new Float64Array(b+w+1);
+   for(const row of leg.trades)sums[Number((BigInt(row.exchange)-start+second-1n)/second)]+=row.qty*(row.side==='buy'?1:-1);
+   for(let i=1;i<sums.length;i++)sums[i]+=sums[i-1];
+   const series={span:{first:1,last:b+w},delta:(from:number,to:number)=>sums[to]-sums[from-1]};
+   const spike=flowSpike(series,b+w,{windowSec:w,baselineSec:b,k,minQuantity});
+   return {key:leg.key,tick:leg.tick,count:tape.count,buy:tape.buy,sell:tape.sell,delta:tape.delta,
+     burst:spike};
+ }
+ return {kind:'flow' as const,verified:false as const,symbol:t.symbol,expiry:t.expiry,strike:t.strike,through:t.through,
+   segment:t.segment,source:t.source,reference:p.reference,ce:audit(t.ce,'CE'),pe:audit(t.pe,'PE')};
+}
+
 export function compareFinalOi(dhan:OiRow[],mcx:OiRow[]){
  const validDay=(d:string)=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&
    Number.isFinite(Date.parse(d))&&new Date(d).toISOString().startsWith(d);
  const symbol=dhan[0]?.symbol;
+ const versioned=[...dhan,...mcx].some(r=>r.revision!==undefined);
+ const consistent=!versioned||[...dhan,...mcx].every(r=>typeof r.revision==='string'&&r.revision.trim()&&r.revision===dhan[0]?.revision);
  function index(rows:OiRow[],exchange:boolean){
    const out=new Map<string,OiRow>();
    for(const r of rows){
@@ -224,17 +392,90 @@ export function compareFinalOi(dhan:OiRow[],mcx:OiRow[]){
    }
    return out;
  }
- const left=index(dhan,false),right=index(mcx,true),differences=[];
+ const left=index(dhan,false),right=index(mcx,true),differences=[],paired=new Set<string>(),pairs:[number,number][]=[];
  const sessions=new Set<string>();
  for(const key of new Set([...left.keys(),...right.keys()])){
    const a=left.get(key),b=right.get(key);
+   if(a&&b){
+     check(a.source.trim()!==b.source.trim(),'same OI source');
+     pairs.push([a.oi,b.oi]);
+     const pe=JSON.stringify([a.day,a.symbol,a.expiry,a.strike,'PE']);
+     if(a.right==='CE'&&a.oi>0&&b.oi>0&&(left.get(pe)?.oi??0)>0&&(right.get(pe)?.oi??0)>0)paired.add(a.day);
+   }
    if(!a||!b||a.oi!==b.oi){differences.push({key,dhan:a?.oi??null,mcx:b?.oi??null});continue;}
-   check(a.source.trim()!==b.source.trim(),'same OI source');
-   if(a.right==='CE'&&a.oi>0&&(left.get(JSON.stringify([a.day,a.symbol,a.expiry,a.strike,'PE']))?.oi??0)>0)
+   const pe=JSON.stringify([a.day,a.symbol,a.expiry,a.strike,'PE']);
+   if(a.right==='CE'&&a.oi>0&&(left.get(pe)?.oi??0)>0&&left.get(pe)?.oi===right.get(pe)?.oi)
      sessions.add(a.day);
  }
- return {symbol,rows:left.size,pairedDays:[...sessions].sort(),differences,
-   status:differences.length?'MISMATCH':sessions.size>=2?'COUNTS_MATCH':'INSUFFICIENT'};
+ return {symbol,revision:versioned?(consistent?'matched':'mismatch'):'unspecified',scale:observedScale(pairs,paired.size,consistent&&pairs.length===left.size&&pairs.length===right.size),rows:left.size,pairedDays:[...sessions].sort(),differences,
+   status:!consistent||differences.length?'MISMATCH':sessions.size>=2?'COUNTS_MATCH':'INSUFFICIENT'};
+}
+
+type Sample={received:number;time:number;price:number;volume:number;quantity:number;bid:number;ask:number;bidQty:number;askQty:number};
+type ObservedLeg={right:string;key:string;stream:string;tick:number;samples:Sample[]};
+// Normalized 1 s receipt buckets, with a baseline at start. A stream belongs to one
+// contract and one session. No interpolation across empty buckets or subscription resets.
+// Port of Trade Vision dhanFlowModel.advanceCounter / signedQuantity for reported units.
+export function estimatedFlow(value:unknown){
+ const t=value as Omit<TapeAudit,'ce'|'pe'>&{ce:ObservedLeg;pe:ObservedLeg};
+ const {windowSec:w,baselineSec:b,k,minQuantity}=t.policy;
+ const pos=(v:number)=>Number.isSafeInteger(v)&&v>0;
+ check(['MCX_COMM','NSE_FNO','BSE_FNO'].includes(t.segment)&&t.source.trim()&&t.policy.reference.trim()&&
+   t.symbol.trim()&&t.unit==='reported'&&Number.isFinite(t.strike)&&t.strike>0&&t.ce.key!==t.pe.key&&
+   [w,b,minQuantity].every(pos)&&b%w===0&&b/w>=12&&b+w<=86400&&Number.isFinite(k)&&k>0&&
+   [t.start,t.through].every(s=>typeof s==='string'&&/^[1-9][0-9]{18}$/.test(s)&&BigInt(s)%1000000000n===0n),
+   'invalid estimated flow settings');
+ const start=Number(BigInt(t.start)/1000000n),end=Number(BigInt(t.through)/1000000n);
+ const day=(ms:number)=>new Date(ms+19800000).toISOString().slice(0,10);
+ const n=(end-start)/1000;
+ check(n>=b+w&&n<=86400&&n%w===0&&(n-b)/w*(b/w)<=8000000&&day(start)===day(end)&&day(end)<=t.expiry&&/^\d{4}-\d\d-\d\d$/.test(t.expiry)
+   &&new Date(t.expiry).toISOString().startsWith(t.expiry),'invalid estimate date');
+ function leg(l:ObservedLeg,right:string){
+   check(l.right===right&&new RegExp('^'+t.segment+':[1-9][0-9]{0,14}$').test(l.key)&&l.stream.trim()&&
+     Number.isFinite(l.tick)&&l.tick>0&&Array.isArray(l.samples)&&l.samples.length===n+1,'missing observation or wrong leg');
+   let high=0,last=0,correction=0,buy=0,sell=0,captured=0;
+   const volume=[0],cvd=[0],unknown=[0];
+   const recent:{at:number;price:number;qty:number;side:'buy'|'sell'|'unknown'}[]=[];
+   for(const [i,q] of l.samples.entries()){
+     const at=start+i*1000;
+     check(pos(q.received)&&q.received<=at&&q.received>at-1000&&pos(q.time)&&q.time<=q.received&&
+       day(q.time)===day(start)&&[q.price,q.bid,q.ask].every(n=>Number.isFinite(n)&&n>0&&Math.abs(n/l.tick-Math.round(n/l.tick))<1e-6)&&
+       q.bid<q.ask&&[q.bidQty,q.askQty].every(pos)&&[q.volume,q.quantity].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=0xffffffff),
+       'invalid estimate book or timing');
+     if(!i){high=q.volume;last=q.time;continue;}
+     const prev=l.samples[i-1],change=Math.max(0,q.volume-high);
+     correction+=Math.max(0,prev.volume-q.volume);
+     high=Math.max(high,q.volume);captured+=change;
+     const assigned=q.time>last&&q.time>=prev.received&&q.received-q.time<=15000?Math.min(q.quantity,change):0;
+     last=Math.max(last,q.time);
+     const sign=q.price>=prev.ask?1:q.price<=prev.bid?-1:Math.sign(q.price-prev.price);
+     // Retain only the bounded, attributed sample already counted below.
+     if(assigned){
+       recent.push({at:q.time,price:q.price,qty:assigned,side:sign>0?'buy':sign<0?'sell':'unknown'});
+       if(recent.length>8)recent.shift();
+     }
+     if(sign>0)buy+=assigned;
+     if(sign<0)sell+=assigned;
+     volume.push(captured);cvd.push(buy-sell);unknown.push(captured-buy-sell);
+   }
+   function spike(s:number[],i:number){
+     if(correction)return null;
+     return flowSpike({span:{first:1,last:i},delta:(a,z)=>s[z]-s[a-1]},i,{windowSec:w,baselineSec:b,k,minQuantity});
+   }
+   const windows=[];
+   for(let i=b+w;i<=n;i+=w){
+     windows.push({at:start+i*1000,cvd:cvd[i],unknown:unknown[i],volume:volume[i]-volume[i-w],
+       delta:cvd[i]-cvd[i-w],burst:spike(cvd,i),volumeBurst:spike(volume,i)});
+   }
+   const latest=windows[windows.length-1];
+   return {key:l.key,tick:l.tick,initial:l.samples[0].volume,final:l.samples[n].volume,windows,recent:correction?[]:recent,
+     buy,sell,delta:buy-sell,unknown:captured-buy-sell,captured,correction,
+     pressure:captured>0?(buy-sell)/captured:null,burst:latest.burst,volumeBurst:latest.volumeBurst};
+ }
+ const ce=leg(t.ce,'CE'),pe=leg(t.pe,'PE');
+ check(t.ce.samples.every((q,i)=>Math.abs(q.received-t.pe.samples[i].received)<=500),'option streams out of sync');
+ return {kind:'estimated-flow' as const,verified:false as const,segment:t.segment,symbol:t.symbol,expiry:t.expiry,
+   strike:t.strike,start:t.start,through:t.through,reference:t.policy.reference,ce,pe};
 }
 
 // Explicitly supplied normalized copies only. Results cannot enable a trading gate.
@@ -245,6 +486,28 @@ export function checkLocalRecords(value:unknown){
    book:Parameters<typeof compareExecution>[0];fills:Parameters<typeof compareExecution>[1];
    decision:string;maxAge:string;expected:number;
  };
+ if(x.kind==='depth-batch'){
+   const {chain,batch,futureTick,asOf,source}=value as {chain:{generation:number;id:string};batch:CommoditySelection&{generation:number};
+     futureTick:number;asOf:number;source:string};
+   check(typeof source==='string'&&source.trim()&&Number.isSafeInteger(chain.generation)&&chain.generation>0&&
+     chain.generation===batch.generation,'missing source or generation mismatch');
+   const s=orbCommodity(JSON.stringify(chain),'paired'),r=s.series.find(row=>row.expiry===batch.expiry);
+   const ce=r?.audit.find(t=>t.right==='CE'&&t.strike===batch.strike),pe=r?.audit.find(t=>t.right==='PE'&&t.strike===batch.strike);
+   if(!r||!ce||!pe||asOf-r.received>=60000)throw Error('Missing or stale chain pair');
+   const expected={symbol:s.symbol,future:chain.id,expiry:r.expiry,strike:ce.strike,ce:ce.key,pe:pe.key,chainAt:s.at};
+   const ticks=[futureTick,ce.tick,pe.tick];
+   const books=commodityDepth(batch,expected,ticks,asOf).map((b,i)=>({...b,tick:ticks[i],ageMs:asOf-b.received,
+     lastAgeMs:b.last===null?null:asOf-b.last}));
+   return {kind:'depth-batch' as const,verified:false as const,source,expected,books,
+     complete:books.every(b=>b.bids.length===5&&b.asks.length===5)};
+ }
+ if(x.kind==='futures-tape')return futuresTape(x);
+ if(x.kind==='estimated-flow')return estimatedFlow(x);
+ if(x.kind==='flow')return optionFlowAudit(x);
+ if(x.kind==='depth-units'){
+   const input=value as {dhan:DepthUnitRow[];mcx:DepthUnitRow[]};
+   return compareDepthUnits(input.dhan,input.mcx);
+ }
  if(x.kind==='oi'){
    check(Array.isArray(x.dhan)&&Array.isArray(x.mcx)&&x.dhan.length&&x.mcx.length,'missing OI rows');
    return compareFinalOi(x.dhan,x.mcx);

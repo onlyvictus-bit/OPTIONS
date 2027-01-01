@@ -2,14 +2,25 @@ import {ltWeight} from '../shared/lt-sample.ts';
 import {gammaGexScore,type GammaGexFrame} from '../../backend/gex-study.ts';
 
 export const chartStudies=['Momentum','Depth sync','ORB study'] as const;
+// Keep the three specialised renderers distinct from native chart detail views.
+export const liveViews=[...chartStudies,'Map','Profiles','Session heat','Price pane','Expiry board','Paper plan','Audit','Strikes','Journal'] as const;
 export function studyRequest(value:unknown,origin:string,parent:boolean){
  if(!parent||origin!=='http://127.0.0.1:63863'||!value||typeof value!=='object'||
     !('type' in value)||value.type!=='lmf-study'||!('name' in value))return null;
- return value.name===''?'':chartStudies.find(n=>n===value.name)??null;
+ return value.name===''?'':liveViews.find(n=>n===value.name)??null;
 }
 export function depthReading(b:DepthBook,half=25){
  const stats=depthStats(b,half),[bid,bq]=b.bids[0],[ask,aq]=b.asks[0];
  return {...stats,micro:(bid*aq+ask*bq)/(bq+aq)};
+}
+// Display only published levels, with each side accumulated from its own touch.
+export function premiumLadder(book:DepthBook,halfLife=25){
+ const side=(rows:DepthBook['asks'])=>{
+   let total=0;
+   return rows.slice(0,5).map(([p,q])=>[p,q,total+=q] as const);
+ };
+ return {bids:side(book.bids),asks:side(book.asks),
+   reading:book.bids.length&&book.asks.length?depthReading(book,halfLife):undefined};
 }
 type DatedFrame=Omit<GammaGexFrame,'options'>&{options:readonly (GammaGexFrame['options'][number]&{expiry:string})[]};
 export function expiryScores(frames:readonly DatedFrame[]){
@@ -211,7 +222,9 @@ export function sampledRange(rows:readonly number[][],opening:number,receipt:num
  if(minutes.length!==count)return null;
  const {upper,lower,bars}=openingRange(minutes);
  const last=bars.at(-1),context=rangeSequence(bars.slice(-3)).at(-1);
- return {upper,lower,mid:(upper+lower)/2,last,context,bars};
+ const session={from:opening,to:opening+count*60000,open:rows.find(r=>r[0]===opening)![1],
+   high:Math.max(...minutes.map(m=>m.high)),low:Math.min(...minutes.map(m=>m.low)),close:minutes.at(-1)!.close};
+ return {upper,lower,mid:(upper+lower)/2,last,context,bars,session};
 }
 
 export function orbWindow(text:string){

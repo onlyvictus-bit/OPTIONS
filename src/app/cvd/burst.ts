@@ -17,10 +17,16 @@ export const BURST_DEFAULTS: Readonly<BurstOptions> = { windowSec: 10, baselineS
  * more than a quiet one). Two reads per window, so it can run on every second for every lane.
  */
 export function burst(series: FlowSeries, nowSec: number, options: BurstOptions = BURST_DEFAULTS): Burst | null {
-  const { windowSec, baselineSec, k, minUsd } = options;
+  return quantityBurst(series, nowSec, { ...options, minQuantity: options.minUsd });
+}
+
+/** Unit-neutral statistic, using one consistent unit for deltas and the minimum. */
+export function quantityBurst(series: Pick<FlowSeries, 'span' | 'delta'>, nowSec: number,
+  options: Omit<BurstOptions, 'minUsd'> & { minQuantity: number }): Burst | null {
+  const { windowSec, baselineSec, k, minQuantity } = options;
   const span = series.span; if (!span || span.last < nowSec - windowSec) return null;
   const delta = series.delta(nowSec - windowSec + 1, nowSec);
-  if (Math.abs(delta) < minUsd) return null;
+  if (Math.abs(delta) < minQuantity) return null;
   const count = Math.floor(baselineSec / windowSec); if (count < 12) return null;
   let sum = 0, sumSq = 0, n = 0;
   for (let i = 1; i <= count; i++) {
@@ -34,6 +40,6 @@ export function burst(series: FlowSeries, nowSec: number, options: BurstOptions 
   // distance from its mean decides, with an infinite z that the caller shows as such: far enough from it to be worth a mention is a burst,
   // and the very amount it always has is not (that used to be one too).
   const flat = sd <= Math.abs(mean) * 1e-9;
-  const z = flat ? (Math.abs(residual) >= minUsd ? Math.sign(residual) * Infinity : 0) : residual / sd;
+  const z = flat ? (Math.abs(residual) >= minQuantity ? Math.sign(residual) * Infinity : 0) : residual / sd;
   return Math.abs(z) >= k ? { delta, z, windowSec } : null;
 }

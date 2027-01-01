@@ -278,8 +278,18 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
       exposure?.hold('No active underlying book');
       note.textContent='BLOCKED · No current underlying session';return;
     }
-    exposure?.depth({book:f.mapper,at,symbol:d.instrument.symbol+' '+d.instrument.security_id});
-    if(d.instrument.side||!d.last_trade_ms){
+    const summary=stats.summary;
+    exposure?.depth(d.instrument.exchange_segment==='IDX_I'?undefined:{book:f.mapper,at,symbol:d.instrument.symbol+' '+d.instrument.security_id,
+      key:JSON.stringify([d.instrument.exchange_segment,d.instrument.security_id,d.instrument.expiry,d.epoch,d.opening_ms,d.dataset_revision]),
+      opening:d.opening_ms,gap:!!d.gapBefore,flow:d.book_only?undefined:{cvd:summary.cvd,unknown:summary.unknown,volume:summary.volume},
+      tape:d.book_only?[]:stats.trades.slice(-6).map(t=>({at:Number(t.sourceTimestamp),price:Number(t.price),side:t.side,qty:t.amount}))});
+    if(d.instrument.side){
+      // Preserve premium candles and the exact selection, never use its LTP or
+      // opening range as an underlying input. The chain verifies the linked leg.
+      exposure?.observe({...d.instrument,at,epoch:d.epoch},null,!!d.gapBefore);
+      note.textContent='Selected option premium · linked analytics only · paper guidance blocked';return;
+    }
+    if(!d.last_trade_ms){
       exposure?.hold('No active underlying book',true);
       note.textContent='BLOCKED · No current underlying session';return;
     }
@@ -289,7 +299,9 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
     if(open&&(provider!==cachedBars||minute!==id||open!==opening)){
       // Delayed minutes in a forming bar cannot change the preceding close.
       // Still require every consecutive minute through that close.
-      const completed=open+Math.floor((at-open)/300000)*300000;
+      // The gauge uses every completed minute. openingRange separately
+      // groups only complete five-minute bars for breakout decisions.
+      const completed=open+Math.floor((at-open)/60000)*60000;
       range=sampledRange(provider,open,completed);minute=id;cachedBars=provider;opening=open;
     }
     if(d.book_only){
@@ -323,17 +335,22 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
     if(note)note.textContent='BLOCKED · Book only · trade stale or ambiguous';
     if(!replaying())exposure?.idle();
   }
+  function reportOrb(at:number){
+    if(orb&&typeof window!=='undefined'&&window.parent!==window&&location.origin==='http://127.0.0.1:18108')
+      window.parent.postMessage({type:'lmf-book-status',at,historical:historyOnly},'http://127.0.0.1:63863');
+  }
   function hold(reason:string){
+    reportOrb(0);
     interrupted=true;exposure?.hold(reason);
     if(note)note.textContent='BLOCKED · '+reason+' · waiting for fresh evidence';
     if(recorded)return;
     features.reset();candles?.hold(reason);
-    bar.dataset.mode='Held';bar.textContent=t('ORB / ')+reason+t(' / chart held');
+    bar.dataset.mode='Held';bar.textContent=t('ORB / ')+reason+(historyOnly?' / HISTORICAL CANDLES · no live depth':t(' / chart held'));
     metrics.textContent=t('Depth unavailable. History remains visible. No active liquidity signals.');
   }
   let socket:WebSocket|undefined,accept:((f:Frame)=>void)|undefined,closed=false,seq=0;
   let seed:Frame[]=[],active='',loading=false,recorded=false;
-  const identity=(i:Frame['map']['data']['instrument'])=>JSON.stringify([i.exchange_segment,i.security_id,i.symbol,i.expiry||'',i.strike||0,i.side||'',i.tick_size]);
+  const identity=(i:Frame['map']['data']['instrument'])=>JSON.stringify([i.exchange_segment,i.security_id,i.symbol,i.expiry||'',i.strike||0,i.side||'',i.tick_size,i.lot_size??null]);
   const recovered=new WeakMap<Frame,Frame[]>();
   const pending:Frame[]=[];
   let history:[number,number][]=[];
@@ -359,7 +376,7 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
     const id='dhan:'+segment+':'+sid,asOf=latest[0]+59999,now=()=>asOf;
     const empty=analytics([],id,tick,now);
     useClocks(()=>performance.now(),now);
-    const kind=segment.endsWith('_EQ')?'spot':instrument.side?'option':'future';
+    const kind=segment==='IDX_I'||segment.endsWith('_EQ')?'spot':instrument.side?'option':'future';
     const readBars=(tf:string,from:number,to:number)=>mergeHistory(historyBars,[],tf,from,to,asOf+1);
     const source:DataSource={
       kind:'server',
@@ -372,6 +389,9 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
         h.onTick({t:'tick',price:latest[4],asOf,instrumentId:id,candles:{[id]:[latest[0],latest[1],latest[2],latest[3],latest[4],latest[5]]}});
         return {close(){closed=true;guide?.remove();exposure?.close();socket?.close();},tape(){}};
       },
+      // Ask the hub to load the last 500 candles relative to this archive's clock.
+      // The wall-clock window can start after every stored bar on a later day.
+      replayCandles:(tf,at)=>mergeHistory(historyBars,[],tf,0,Infinity,Math.min(asOf,at)+1),
       candles:async(inst,tf,from,to)=>inst===id?readBars(tf,from,to):[],
       columns:async(_,from,to,stepMs)=>({from,to,stepMs,instruments:[]}),
       oi:async()=>[],prints:async()=>[],
@@ -403,27 +423,36 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
       last=Date.now();
       try{
         const m=JSON.parse(e.data);
+        if(m.status==='ORB'&&m.frame?.map?.data?.source==='orb')
+          exposure?.options(m.options,m.frame.map.data.epoch);
+        if(Object.prototype.hasOwnProperty.call(m,'cashVersion'))exposure?.publication(m.cashVersion);
         if(m.selection){
           const next=identity(m.selection);
-          if(active&&active!==next&&(recorded||seq||historyOnly)){location.reload();return;}
+          if(active&&active!==next&&(recorded||seq||historyOnly)){
+            exposure?.hold('Selection changed');
+            location.reload();return;
+          }
           // A selection can be repeated without history. Never poison the candle
           // renderer with undefined or carry another instrument's bars forward.
+          if(active!==next)exposure?.selection(m.selection);
           if(active!==next||m.archive!=null){
             provider=Array.isArray(m.archive?.bars)?m.archive.bars:[];
             if(!recorded)candles?.selectInstrument(m.selection,{...m.archive,bars:provider});
           }
           active=next;
-          if(!historyOnly&&!m.hasDepth&&m.status==='Market closed'&&!seq&&useHistory){
+          // Provider OHLCV remains usable when the session is unknown or the book is unavailable.
+          // Keep the original websocket for validated recovery, never invent a depth frame.
+          if(!historyOnly&&m.status!=='ORB'&&!seq&&!recorded&&useHistory){
             const saved=historicalSource(m.selection);
             if(saved){
               historyOnly=true;hold(m.status);candles?.minimize?.();useHistory(saved);useHistory=undefined;
               return;
             }
           }
-          if(m.hasDepth&&!loading&&!seq&&!recorded&&m.status!=='ORB'){
+          if(!historyOnly&&m.hasDepth&&!loading&&!seq&&!recorded&&m.status!=='ORB'){
             loading=true;
             void fetch('/recorded-depth').then(r=>r.json()).then((rows:Frame[])=>{
-              if(seq||closed||active!==next||!rows.length||rows.some(r=>identity(r.map.data.instrument)!==active||r.map.data.source!=='archive'))return;
+              if(historyOnly||seq||closed||active!==next||!rows.length||rows.some(r=>identity(r.map.data.instrument)!==active||r.map.data.source!=='archive'))return;
               seed=rows;recorded=true;
               accept?.(rows[0]!);
             }).catch(()=>{metrics.textContent=t('Recorded depth unavailable');}).finally(()=>{loading=false;});
@@ -481,7 +510,7 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
         // see the resumed state. Any validation error re-enters hold below.
         interrupted=false;
         accept?.(m.frame);
-        seq=m.seq;lastValid=source.timestamp;
+        seq=m.seq;lastValid=source.timestamp;reportOrb(lastValid);
         tradeDeadline=source.book_only?0:source.last_trade_ms+15000;
       }catch{hold(t('Invalid ORB frame'));}
     };
@@ -579,7 +608,7 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
   };
 
   const digits=Math.min(8,Math.max(2,String(tick).split('.')[1]?.length??0));
-  const kind=meta.exchange_segment.endsWith('_EQ')?'spot':meta.side?'option':raw?meta.exchange_segment:'future';
+  const kind=meta.exchange_segment==='IDX_I'||meta.exchange_segment.endsWith('_EQ')?'spot':meta.side?'option':raw?meta.exchange_segment:'future';
   function rawMetrics(f:Frame){
     tape?.display(f.mapper.time);
     const bid=f.mapper.bids[0]!,ask=f.mapper.asks[0]!,qty=bid[1]+ask[1];
@@ -612,6 +641,11 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
     if(archived||recorded)bar.dataset.mode='Archive';else if(orb)bar.dataset.mode='Sampled';else bar.dataset.mode='Synthetic';bar.textContent=[(archived||recorded)?t('RECORDING / ')+new Date(row.time).toLocaleDateString('en-IN',{timeZone:INDIA_TIME_ZONE}):orb?t('ORB · observed snapshots'):t('SYNTHETIC · ')+scenario,symbol,meta.exchange_segment,kind,meta.expiry,meta.strike,meta.side,meta.lot_size?'lot '+meta.lot_size:t('lot unverified'),(index+1)+' / '+frames.length,
       new Date(row.time).toLocaleTimeString('en-GB',{timeZone:INDIA_TIME_ZONE})+' IST',s.depth+' levels',row.bids.length+'×'+row.asks.length,t('Bid ₹')+b[0].toFixed(digits),t('Ask ₹')+a[0].toFixed(digits),
       recorded?t('Recorded depth / waiting for ORB'):frames[index]!.map.data.book_only?'Book only · trade stale or ambiguous · midpoint mark':orb?t('Sampled'):s.playing?t('Playing'):t('Paused')].filter(Boolean).join('   ·   ');
+    if(meta.exchange_segment==='IDX_I'){
+      bar.textContent=bar.textContent.split('   ·   Bid ')[0];
+      metrics.textContent='Spot index · no executable index book or trade flow · linked derivatives require separate evidence';
+      return;
+    }
     if(frames[index]!.map.data.book_only){
       metrics.textContent=['L1 imbalance '+(imbalance*100).toFixed(2)+'%',t('Micro ₹')+micro.toFixed(4),
         t('Spread ₹')+(a[0]-b[0]).toFixed(digits),'Trade flow unavailable · guidance blocked'].join(' / ');

@@ -100,6 +100,64 @@ test('default inert, simulated socket and REST → canonical 150-leg session, ra
  const book={symbol:'DEMO',exchange_segment:'IDX_I',security_id:'1',at:Number(open/1000000n)};
  const converted=await cashExposure(publication.body,publication.pin,book);
  const report=JSON.parse(JSON.parse(publication.body).report);
+ const {mkdtempSync,readFileSync}=await import('node:fs');
+ const folder=mkdtempSync((await import('node:os')).tmpdir()+'/chart-');
+ const {spawnSync}=await import('node:child_process');
+ const send=(line:string)=>spawnSync(process.execPath,['--experimental-transform-types','scripts/gex-session.mts','--publish',folder,report.policyHash],
+   {input:line+'\n',encoding:'utf8'});
+ const trade={key:'NSE_FNO:124',id:'test-1',price:2.05,qty:7,at:Number(open/1000000n)};
+ const tape=(t:typeof trade)=>new ChartPublisher(u).write(slice,result,{[trade.key]:[t]});
+ const executed=JSON.parse(await tape(trade));
+ assert.deepEqual(executed.metrics.optionPrints[trade.key],[trade]);
+ for(const change of [{price:2.01},{at:trade.at+1},{key:'NSE_FNO:125'}])await assert.rejects(tape({...trade,...change}));
+ // A fresh relay session must drop old prices, but the writer still checks
+ // ordinal continuity when returning to a previously selected policy.
+ const cursors=new Map<string,{ordinal:number;at:bigint}>();
+ const writeAt=(time:bigint)=>new ChartPublisher(u,cursors).write({...slice,asOf:String(time)},
+   {...result,levels:{...result.levels,asOf:String(time)}});
+ assert.equal(JSON.parse(await writeAt(open)).ordinal,1);
+ assert.equal(JSON.parse(await writeAt(open+1n)).ordinal,2);
+ await assert.rejects(writeAt(open));
+ const stock=await publicationCopy(await new ChartPublisher(u).write(slice,{...result,metrics:{...result.metrics,spotKey:'NSE_EQ:1'}}));
+ const idx=send(JSON.parse(publication.body).report);
+ assert.equal(idx.status,0,idx.stderr);
+ const opt={...book,exchange_segment:'NSE_FNO',security_id:'124',expiry:day,strike:1000,side:'CE',lot_size:25,tick_size:.05};
+ const linked=await cashExposure(publication.body,publication.pin,opt);
+ assert.equal(linked.series.length,3);
+ for(const wrong of [{strike:995},{side:'PE'},{expiry:dates[1]},{security_id:'40404'},{lot_size:50},{tick_size:1},{exchange_segment:'BSE_FNO'}]){
+   await assert.rejects(cashExposure(publication.body,publication.pin,{...opt,...wrong}));
+ }
+ const sent=send(JSON.parse(stock.body).report);
+ assert.equal(sent.status,0,sent.stderr);
+ const [pin,body]=readFileSync(folder+'/current.gex','utf8').split('\n');
+ assert.equal(pin,stock.pin);
+ assert.equal((await cashExposure(body,pin,{...book,exchange_segment:'NSE_EQ'})).series.length,3);
+ assert.notEqual(send(JSON.stringify({...report,policyHash:'0'.repeat(64)})).status,0);
+ assert.equal(readFileSync(folder+'/current.gex','utf8'),'BLOCKED');
+ const first=JSON.parse(stock.body).report;
+ const newer=JSON.parse(first);
+ newer.asOf=newer.levels.asOf=String(BigInt(newer.asOf)+1n);
+ newer.ordinal++;
+ const pair=()=>send(first+'\n'+JSON.stringify(newer));
+ assert.equal(pair().status,0);
+ const {writeFileSync}=await import('node:fs');
+ const second={...newer,policyHash:'b'.repeat(64),ordinal:1};
+ const policies=JSON.stringify([report.policyHash,second.policyHash]);
+ writeFileSync(folder+'/policies.json',policies);
+ const catalog='catalog:'+createHash('sha256').update(policies).digest('hex');
+ const batch=(rows:unknown[])=>spawnSync(process.execPath,['--experimental-transform-types','scripts/gex-session.mts','--publish',folder,catalog],
+   {input:first+'\n'+rows.map(r=>JSON.stringify(r)).join('\n')+'\n',encoding:'utf8'});
+ const back={...JSON.parse(first),ordinal:2,asOf:String(BigInt(second.asOf)+1n)};
+ back.levels.asOf=back.asOf;
+ assert.equal(batch([second,back]).status,0);
+ assert.notEqual(batch([{...second,policyHash:'c'.repeat(64)}]).status,0);
+ writeFileSync(folder+'/policies.json',policies+' ');
+ assert.notEqual(batch([second]).status,0);
+ newer.metrics.spotKey='NSE_EQ:2';
+ assert.notEqual(pair().status,0);
+ assert.equal(readFileSync(folder+'/current.gex','utf8'),'BLOCKED');
+ newer.metrics.spotKey='NSE_EQ:1';newer.ordinal++;
+ assert.notEqual(pair().status,0);
  const later=await publicationCopy(JSON.stringify({...report,ordinal:42}));
  assert.equal((await cashExposure(later.body,later.pin,book)).series.length,3);
  for(const ordinal of [0,-1,1.5,'2']){
@@ -354,7 +412,37 @@ test('a fresh report cannot authorize a different linked book, epoch or ambiguou
  assert.throws(()=>linkedBookReady(cursor,{...active,bids:[[135.40,99]]}),/disagree/);
 });
 
-import {selectMaster,verifiedCopy,mcxSnapshot} from '../backend/gex-dhan.ts';
+test('explicit future and selected option follow the dated master, never a nearest substitute',()=>{
+ const {u}=fixture();
+ const next={...u,futureKey:'NSE_FNO:1000',futureEnd:u.settlement[dates[2]],futureLot:50};
+ const rev={available:open,validFrom:open,validUntil:BigInt(u.close),series:[u,next]};
+ const future={key:next.futureKey,expiry:dates[2],tick:next.futureTick,lot:50};
+ const ce={key:'NSE_FNO:124',side:'CE' as const,strike:1000,expiry:day,tick:.05,lot:25};
+ const choose=(selection:typeof future|typeof ce)=>selectMaster([rev],{...u,selection},open).current;
+ assert.equal(choose(future),next);
+ assert.equal(choose(ce),u);
+ for(const change of [{key:fut.key},{tick:1},{lot:1},{expiry:day}])assert.throws(()=>choose({...future,...change}));
+ for(const change of [{key:'NSE_FNO:125'},{tick:1},{strike:1005},{lot:50},{expiry:dates[1]}])assert.throws(()=>choose({...ce,...change}));
+ u.contracts=u.contracts.filter(c=>c.instrument.key!=='NSE_FNO:125');
+ assert.throws(()=>choose(ce));
+});
+test('native selections resolve to the same pinned spot and future across stock, index and option charts',()=>{
+ const {u}=fixture(),cash={...u,spotKey:'NSE_EQ:7',spotTick:.05,futureLot:50};
+ const rev={available:open,validFrom:open,validUntil:BigInt(u.close),series:[cash]};
+ const instrument={symbol:u.underlying,exchange_segment:'NSE_EQ',security_id:'7',tick_size:.05};
+ const forChart=(i:typeof instrument|Record<string,unknown>,fresh=true)=>resolveRelated([rev],{instrument:i as typeof instrument,fresh},open);
+ const option={...instrument,exchange_segment:'NSE_FNO',security_id:'124',strike:1000,expiry:day,side:'CALL',lot_size:25};
+ for(const i of [instrument,option,{...option,side:'PE',security_id:'125'},
+     {...instrument,exchange_segment:'NSE_FNO',security_id:'999',tick_size:fut.tick,expiry:dates[1],lot_size:50}]){
+   assert.equal(forChart(i).current,cash);
+ }
+ for(const i of [{...instrument,exchange_segment:'BSE_EQ'},{...instrument,security_id:'8'},{...instrument,tick_size:1},
+     {...option,symbol:'OTHER'},{...option,lot_size:1},{...option,side:'sell'}])assert.throws(()=>forChart(i));
+ assert.throws(()=>forChart(instrument,false));
+ cash.spotKey='IDX_I:7';
+ assert.equal(forChart({...instrument,exchange_segment:'IDX_I'}).current,cash);
+});
+import {resolveRelated,selectMaster,verifiedCopy,mcxSnapshot} from '../backend/gex-dhan.ts';
 import {createHash} from 'node:crypto';
 test('dated rotation respects availability, rollover and renewal, never reverts to expired revision',()=>{
  const {u}=fixture(),next={...u,futureKey:'NSE_FNO:1000',futureEnd:u.settlement[dates[2]]};
@@ -431,6 +519,36 @@ test('MCX future chain requires declared future, unit, quote and calendar',async
 });
 
 import {DatedRelay} from '../backend/gex-dhan.ts';
+test('passive identity drives the existing relay, drops late frames, resumes publication on return',async()=>{
+ const {u,replies}=fixture(),sockets:any[]=[];
+ u.spotKey=spot.key;u.spotTick=spot.tick;
+ let now=0,at=open;
+ const i={symbol:u.underlying,exchange_segment:'IDX_I',security_id:'1',tick_size:spot.tick};
+ const option={...i,exchange_segment:'NSE_FNO',security_id:'125',tick_size:.05,side:'PE',strike:1000,expiry:day,lot_size:25};
+ const state={fresh:true,epoch:1,instrument:i};
+ const port={authorize:()=>true,now:()=>now,receipt:()=>at,connect:()=>{
+   const s:any={send:()=>{},close:()=>{s.closed=true}};sockets.push(s);return s;
+ },post:async({Expiry}:any)=>({status:200,body:replies.get(Expiry),clock:stamp})};
+ const policy={depths:[0],batch:2,total:2,scope:'unknown' as const,skewNs:100n,staleMs:100,retryMs:5,capMs:20,chainIntervalMs:3};
+ const rev={available:open,validFrom:open,validUntil:BigInt(u.close),series:[u]};
+ const live=new DatedRelay({port,policy,follow:()=>state,catalog:()=>[rev],
+    bind:()=>({feeds:[spot,fut],underlying:spot,ivUnit:'percent'})},true);
+ const frame=()=>({id:'follow-'+state.epoch,asOf:String(at),bars:[]});
+ for(const [n,pick] of [i,option,i].entries()){
+   at=open+BigInt(n);state.instrument=pick;state.epoch++;
+   await live.poll(at);
+   assert.equal(sockets.length,n+1);
+   if(n)assert.ok(sockets[n-1].closed);
+   const s=sockets[n];s.onopen();
+   await assert.rejects(live.publish(frame()));
+   s.onmessage({data:Buffer.concat([ticker(spot,1000),ticker(fut,1002)])});
+   for(const _ of dates){await live.poll(at);now+=4;}
+   const line=JSON.parse(await live.publish(frame()));
+   assert.equal(line.ordinal,n+1);assert.equal(line.metrics.options.length,150);
+   state.epoch++;await assert.rejects(live.publish(frame()),/closed relay/);
+ }
+ state.fresh=false;await assert.rejects(live.poll(at));assert.ok(sockets.at(-1).closed);
+});
 test('host renewal revokes stale socket, rebinds future and publishes canonical report',async()=>{
  const {u,replies}=fixture(),sockets:any[]=[];
  let now=0,allow=true,at=open;
@@ -580,4 +698,37 @@ test('absorption proxy needs three consecutive held touches and excludes gaps, s
  for(const patch of [{book_only:true},{gapBefore:true},{last_trade_ms:1000},{ltp:99},{depth:{buy:[{price:99}],sell:[{price:100}]}},{volume:50}]){
    assert.equal(analytics(rows.map((r,i)=>i===1?{...r,...patch}:r),'dhan:x',1).absorption.groups.length,0);
  }
+});
+
+import {LastTradeWindow} from '../backend/gex-dhan.ts';
+import {observedTrades} from '../backend/gex-mcx.ts';
+test('independent Full packets preserve LTQ and volume, deduplicate, rebase and never assign execution IDs',()=>{
+ const packet=Buffer.alloc(162);packet[0]=8;packet.writeUInt16LE(162,1);packet[3]=a.segment;packet.writeUInt32LE(a.id,4);
+ packet.writeFloatLE(100.05,8);packet.writeUInt16LE(7,12);packet.writeUInt32LE(Number(open/1000000000n),14);
+ packet.writeUInt32LE(900,22);packet.writeUInt32LE(5,62);packet.writeUInt32LE(3,66);packet.writeFloatLE(100,74);packet.writeFloatLE(100.05,78);
+ const event={...decodeMarket(packet,{...a,depth:5}),received:open,firstReceipt:open};
+ assert.equal(event.lastQuantity,7);assert.equal(event.volume,900);
+ const tape=new LastTradeWindow();
+ tape.push(event);tape.push(event);
+ const time=Number(open/1000000n);
+ const first=observedTrades(tape.snapshot(open)[a.key],a.tick,time);
+ assert.equal(first.length,1);assert.equal(first[0].quantity,7);assert.equal('id' in first[0],false);
+ tape.push({...event,volume:950}); // missed updates only supply the latest size
+ assert.deepEqual(tape.snapshot(open)[a.key].map(x=>x.quantity),[7,7]);
+ assert.throws(()=>observedTrades([...first,...first],a.tick,time));
+ assert.throws(()=>observedTrades(first,a.tick,time-1));
+ tape.push({...event,volume:0});assert.deepEqual(tape.snapshot(open),{});
+ tape.push(event);assert.deepEqual(tape.snapshot(open+16000000000n),{});
+});
+
+test('an unavailable side revokes the prior Full book without reconnecting other contracts',()=>{
+ const {u}=fixture(),x=Buffer.alloc(162);x[0]=8;x.writeUInt16LE(162,1);x[3]=fut.segment;x.writeUInt32LE(fut.id,4);
+ x.writeUInt32LE(5,62);x.writeUInt32LE(6,66);x.writeFloatLE(100,74);x.writeFloatLE(100.05,78);
+ const f={...fut,depth:5 as const},books=new RelayBooks([f],100n,'unknown',true);
+ const feed=new RelaySession(u,spot);
+ const first=books.push(x,open)[0];feed.update(first);assert.equal(first.bids.length,1);
+ x.writeUInt32LE(0,62);x.writeFloatLE(0,74);
+ assert.throws(()=>decodeMarket(x,f));
+ const next=books.push(x,open+1n)[0];feed.update(next);assert.equal(next.bids.length,0);
+ x.writeUInt32LE(3,62);x.writeFloatLE(100,74);assert.equal(books.push(x,open+2n)[0].bids[0][1],3);
 });

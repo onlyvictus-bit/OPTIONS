@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {studyRequest,depthReading,expiryScores} from '../src/app/gex-cockpit-model.ts';
 
-test('only three named studies can be opened by the chart parent',()=>{
+test('only approved native studies can be opened by the chart parent',()=>{
  const m={type:'lmf-study',name:'Depth sync'};
  assert.equal(studyRequest(m,'http://127.0.0.1:63863',true),'Depth sync');
  assert.equal(studyRequest(m,'http://127.0.0.1:18108',true),null);
@@ -258,4 +258,10 @@ test('GEX numerical noise is flat, genuine changes and reversals survive',()=>{
  assert.equal(compareMarker(a,{...b,value:a.value-1})?.magnitude,1);
  assert.equal(compareMarker(a,{...b,value:-a.value})?.reversal,true);
  assert.equal(compareMarker({...a,value:1e-15},{...b,value:-1e-15})?.reversal,false);
+});
+
+test('live dashboard routes each native page to the existing chart and excludes replay',()=>{
+ for(const name of ['Map','Profiles','Session heat','Price pane','Expiry board','Paper plan','Audit','Strikes','Momentum','Depth sync','ORB study','Journal'])
+   assert.equal(studyRequest({type:'lmf-study',name},'http://127.0.0.1:63863',true),name);
+ assert.equal(studyRequest({type:'lmf-study',name:'Replay chart'},'http://127.0.0.1:63863',true),null);
 });

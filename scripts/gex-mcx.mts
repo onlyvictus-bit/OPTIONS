@@ -67,9 +67,13 @@ function audit(args:string[]){
  const [mode,path,next,delay,age]=args;
  if(mode==='--depth')return depthWindow(path,Number(next),Number(delay),Number(age));
  const {hash,input:x}=local(path);
- if(mode==='--oi'){
+ if(mode==='--depth-batch')return {hash,...checkLocalRecords({...x,kind:'depth-batch'})};
+ if(mode==='--estimated-flow')return {hash,...checkLocalRecords({...x,kind:'estimated-flow'})};
+ if(mode==='--futures-tape')return {hash,...checkLocalRecords({...x,kind:'futures-tape'})};
+ if(mode==='--flow')return {hash,...checkLocalRecords({...x,kind:'flow'})};
+ if(mode==='--oi'||mode==='--depth-units'){
    const exchange=local(next);
-   return {hash,exchangeHash:exchange.hash,...checkLocalRecords({kind:'oi',dhan:x,mcx:exchange.input})};
+   return {hash,exchangeHash:exchange.hash,...checkLocalRecords({kind:mode.slice(2),dhan:x,mcx:exchange.input})};
  }
  if(mode==='--fill'||mode==='--charges')return {hash,...checkLocalRecords({...x,kind:mode.slice(2)})};
  throw Error('Unknown audit mode');

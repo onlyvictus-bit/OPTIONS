@@ -163,18 +163,19 @@ test('installTips places tooltips for items inside a .menu beside the menu, flip
   set('Element', FakeElement); set('HTMLSelectElement', class {}); set('MutationObserver', class { observe(): void {} disconnect(): void {} });
   set('window', { setTimeout: (run: () => void, ms: number) => setTimeout(run, ms), clearTimeout: (id: NodeJS.Timeout) => clearTimeout(id), addEventListener() {}, removeEventListener() {} });
 
+  let visible = false;
   const boxStyle: Record<string, string> = {};
   const box = {
     className: '', style: boxStyle,
     get offsetWidth(): number { const mw = parseFloat(boxStyle.maxWidth ?? ''); return Number.isFinite(mw) && mw > 0 ? Math.min(280, mw) : 280; },
     offsetHeight: 40,
     setAttribute() {}, replaceChildren() {}, remove() {},
-    classList: { add() {}, remove() {} },
+    classList: { add() { visible = true; }, remove() { visible = false; } },
   };
   const docEl = { clientWidth: 1000, clientHeight: 800 };
   const doc = {
     createElement: () => box, body: { append() {} }, documentElement: docEl, activeElement: null,
-    addEventListener: (type: string, listen: (event: unknown) => void) => { if (type === 'pointerover' && !listeners.has(type)) listeners.set(type, listen); },
+    addEventListener: (type: string, listen: (event: unknown) => void) => { if ((type === 'pointerover' || type === 'focusout') && !listeners.has(type)) listeners.set(type, listen); },
     removeEventListener() {},
   };
   const stop = installTips(doc as unknown as Document);
@@ -187,7 +188,11 @@ test('installTips places tooltips for items inside a .menu beside the menu, flip
     tipOf.set(item, item); menuOf.set(item, menu);
 
     // 1. Wide viewport: opens cleanly to the right of .menu.
-    over(item); await wait(450);
+    // The menu moves focus on pointerenter, after pointerover started the hint.
+    over(item);
+    listeners.get('focusout')!({ target: blank, relatedTarget: item });
+    await wait(450);
+    assert.equal(visible, true, 'focus following the pointer preserves the pending menu hint');
     assert.equal(boxStyle.left, '408px', 'placed to the right of .menu (400 + 8)');
     assert.equal(boxStyle.top, '132px', 'vertically centred on hovered menu row (152 - 20)');
     assert.equal(boxStyle.maxWidth, '', 'default maxWidth kept when full width fits');
@@ -196,6 +201,11 @@ test('installTips places tooltips for items inside a .menu beside the menu, flip
     menu.rect = { left: 740, right: 980, top: 80, bottom: 460 };
     item.rect = { left: 744, right: 964, top: 200, bottom: 224 };
     over(blank); over(item); // follow-up shows immediately
+    listeners.get('focusout')!({ target: blank, relatedTarget: item });
+    assert.equal(visible, true, 'focus following the pointer preserves an instant menu hint');
+    listeners.get('focusout')!({ target: item, relatedTarget: blank });
+    assert.equal(visible, false, 'leaving the item dismisses its hint');
+    over(item);
     assert.equal(boxStyle.left, `${740 - 8 - 280}px`, 'flipped cleanly to the left of right-aligned .menu');
 
     // 3. Medium-narrow desktop viewport where 280px doesn't fit either side, but right has 214px (>= 140px): narrows maxWidth to stay beside .menu.

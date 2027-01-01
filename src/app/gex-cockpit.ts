@@ -2,10 +2,13 @@ import {verifiedCopy,mcxBoard} from '../../backend/gex-dhan.ts';
 import {black76,readChain} from '../../backend/gex.ts';
 import {decisionEvidence,type DecisionEvidence} from '../../backend/gex-paper.ts';
 import {synchronizedDepth} from '../../backend/gex-session.ts';
+import {extremes} from './gex-one.ts';
 import {contractDirectory,mcxTopOfBook,mcxArchive,orbCommodity} from '../../backend/gex-mcx.ts';
 import './gex-edge.css';
+import {openMenu,type MenuItem} from './menu.ts';
+import {setTip} from './tip.ts';
 import {verifyExposure,atCursor,readReports,type GexCursor,type Report} from './gex-panel.ts';
-import {chartStudies,depthReading,expiryScores,mcxEvidence,linkedBookReady,completedATR,setupChecks,flowWindow,rangeSequence,paperGates,orbWindow,orbOutcomes,pairedRefill,touchFlow,depthStats,observations,asOfIndex} from './gex-cockpit-model.ts';
+import {liveViews,premiumLadder,depthReading,expiryScores,mcxEvidence,linkedBookReady,completedATR,setupChecks,flowWindow,rangeSequence,paperGates,orbWindow,orbOutcomes,pairedRefill,touchFlow,depthStats,observations,asOfIndex} from './gex-cockpit-model.ts';
 import {mountPaperDesk,type PaperDesk} from './gex-paper-desk.ts';
 import {edgeModel,mountEdge,type EdgeMount,type Snapshot,type View,type Mode} from './gex-edge.ts';
 import {gammaGexScore,study,participation} from '../../backend/gex-study.ts';
@@ -40,8 +43,8 @@ type Good=Report&Snapshot;
 const reading=(r:Report)=>r.levels?{...r.levels,high:r.metrics.orbHigh,low:r.metrics.orbLow}:null;
 const views=[['combined','One chart'],['map','Map'],['profiles','Profiles'],['session','Session heat'],['pane','Price pane'],['board','Expiry board'],['paper','Paper plan'],['audit','Audit'],['strikes','Strikes'],['momentum','Momentum'],['sync','Depth sync'],['study','ORB study'],['journal','Journal']] as const;
 type Page=typeof views[number][0];
-export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
- const existing=document.getElementById('gex-dock');if(existing){existing.scrollTop=0;return;}
+export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null,startLive=false){
+ const existing=document.getElementById('gex-dock');if(existing){existing.scrollTop=0;if(startLive)existing.querySelector<HTMLButtonElement>('[data-orb-live]')?.click();return;}
  const app=document.getElementById('app')!,saved=app.style.height,root=el('section');
  root.id='gex-dock';root.ariaLabel='Offline underlying research';nav.after(root);
  let expanded=localStorage.getItem('gex-size')!=='split',linked=true,playing=false,rows:Report[]=[],index=0,stamp='',epoch=0,
@@ -77,23 +80,70 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
  const orbDesk=location.origin==='http://127.0.0.1:63863'&&new URLSearchParams(location.search).get('feed')==='raw';
  const orbUrl='http://127.0.0.1:18108/?feed=orb';
  let orbFrame:HTMLIFrameElement|undefined,slot:HTMLElement|undefined,focusOrb=false,showOrb=orbDesk;
- let requestedStudy='',studyStatus:HTMLElement|undefined;
+ let requestedStudy='';
+ const fullChart=btn('',()=>setFocus(!focusOrb));
+ fullChart.className='orb-expand';fullChart.hidden=true;
+ const glyph=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ glyph.setAttribute('viewBox','0 0 20 20');glyph.setAttribute('aria-hidden','true');
+ const corners=document.createElementNS(glyph.namespaceURI,'path');
+ glyph.append(corners);fullChart.append(glyph);
+ function chartHint(){
+   const source='Source 18108'+(requestedStudy?' · '+requestedStudy:'');
+   setTip(fullChart,focusOrb?'Restore workspace':'Full chart · '+source);
+ }
+ function setFocus(next:boolean){
+   if(!slot?.parentElement)return;
+   focusOrb=next;slot.parentElement.classList.toggle('orb-focus',next);
+   fullChart.ariaLabel=next?'Restore workspace':'Full chart';
+   fullChart.ariaPressed=String(next);
+   corners.setAttribute('d',next?'M2 7h5V2m6 0v5h5M2 13h5v5m6 0v-5h5':'M3 8V3h5m4 0h5v5M3 12v5h5m4 0h5v-5');
+   chartHint();positionOrb();
+ }
  const orbOrigin=new URL(orbUrl).origin;
  function sendStudy(){
    if(showOrb&&page==='combined'&&orbFrame?.contentWindow)
      orbFrame.contentWindow.postMessage({type:'lmf-study',name:requestedStudy},orbOrigin);
  }
+ let freshUntil=0,historyShown=false;
+ const connection=btn('DISCONNECTED',()=>{
+   if(orbFrame){freshUntil=0;historyShown=false;orbFrame.src=orbUrl;showMode();}
+ });
+ connection.title='Retry the chart connection. The data provider is unchanged.';
+ const liveMode=btn('LIVE',()=>navigate('combined',true));
+ liveMode.dataset.orbLive='';liveMode.title='Request the ORB chart. Check the adjacent feed status.';
+ const replayMode=btn('REPLAY',()=>{
+   if(!rows.length){close();return;}
+   navigate('combined');
+ });
+ replayMode.title='View the independent synthetic replay';
+ function showMode(){
+   if(!orbDesk)return;
+   const active=showOrb&&page==='combined',fresh=Date.now()<freshUntil;
+   liveMode.ariaPressed=String(active);
+   replayMode.ariaPressed=String(!active);
+   connection.hidden=!active;
+   connection.disabled=fresh;
+   const msg=fresh?'LIVE BOOK':historyShown?'DISCONNECTED · HISTORY':'DISCONNECTED';
+   if(connection.textContent!==msg)connection.textContent=msg;
+   connection.style.color=fresh?'#67f2c0':'#ffc16b';
+ }
  function onStudy(event:MessageEvent){
+   if(orbFrame&&event.origin===orbOrigin&&event.source===orbFrame.contentWindow&&event.data?.type==='lmf-book-status'){
+     const at=event.data.at,now=Date.now();
+     freshUntil=Number.isSafeInteger(at)&&at>0&&at<=now+2000?Math.min(now,at)+15000:0;
+     historyShown=!freshUntil&&event.data.historical===true;
+     showMode();return;
+   }
    if(!orbFrame||event.origin!==orbOrigin||event.source!==orbFrame.contentWindow||!showOrb||page!=='combined')return;
    if(event.data?.type==='lmf-study-ready'){sendStudy();return;}
    if(event.data?.type!=='lmf-study-active')return;
    const name=event.data.name;
-   if(name!==''&&!chartStudies.includes(name))return;
+   if(name!==''&&!liveViews.includes(name))return;
    requestedStudy=name;
-   if(studyStatus)studyStatus.textContent=name?'Chart source · '+name:'Chart source · 18108';
+   chartHint();
    const buttons=content.querySelectorAll<HTMLButtonElement>('nav[aria-label="Chart and replay views"] button');
    buttons.forEach(button=>{
-     if(button.textContent==='One chart'||chartStudies.some(x=>x===button.textContent)){
+     if(button.textContent==='One chart'||liveViews.some(x=>x===button.textContent)){
        const active=button.textContent===(name||'One chart');
        button.ariaPressed=String(active);
      }
@@ -107,7 +157,7 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
  function tabs(){
    const bar=el('nav');bar.ariaLabel='Chart and replay views';
    for(const [id,title] of views){
-     const inChart=orbDesk&&showOrb&&chartStudies.some(name=>name===title);
+     const inChart=orbDesk&&showOrb&&liveViews.some(name=>name===title);
      bar.append(btn(title,()=>inChart?navigate('combined',true,title):navigate(id,orbDesk&&id==='combined'),
        inChart?requestedStudy===title:page===id&&(id!=='combined'||!orbDesk||showOrb&&!requestedStudy)));
      if(orbDesk&&id==='combined')bar.append(btn('Replay chart',()=>navigate('combined'),!showOrb&&page==='combined'));
@@ -132,28 +182,19 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
  const observeSlot=new ResizeObserver(positionOrb);
  function displayOrb(main:HTMLElement){
    main.classList.add('orb-centre');
-   const top=el('nav'),open=el('a','Open 18108'),focus=btn('',()=>setFocus(!focusOrb));
-   open.href=orbUrl;open.target='_blank';open.rel='noopener noreferrer';
-   studyStatus=el('strong',requestedStudy?'Opening '+requestedStudy+' on 18108…':'Chart source · 18108');
-   top.append(focus,open,studyStatus,el('small','Momentum, Depth sync and ORB study follow this chart. Select Replay chart for offline data.'));
-   slot=el('div','','orb-slot');main.append(top,slot);
+   fullChart.hidden=false;
+   slot=el('div','','orb-slot');main.append(slot);
    // The replay refreshes its cards on every seek. Keep the actual chart outside
    // those replaceChildren calls so tool settings, drawings and the socket survive.
    if(!orbFrame){
      orbFrame=el('iframe');orbFrame.className='orb-workspace';orbFrame.title='LiquidityMapperFast · ORB 18108';
      orbFrame.allowFullscreen=true;orbFrame.addEventListener('load',sendStudy);orbFrame.src=orbUrl;root.append(orbFrame);
    }
-   function setFocus(next:boolean){
-     focusOrb=next;main.classList.toggle('orb-focus',next);
-     focus.textContent=next?'Restore workspace':'Full chart';
-     focus.ariaPressed=String(next);
-     positionOrb();
-   }
    setFocus(focusOrb);
    observeSlot.observe(slot);sendStudy();
  }
  root.addEventListener('keydown',event=>{
-   if(event.key==='Escape'&&focusOrb)root.querySelector<HTMLButtonElement>('.orb-centre nav button')?.click();
+   if(event.key==='Escape'&&focusOrb&&!event.defaultPrevented)setFocus(false);
  });
  const expand=btn('',()=>{expanded=!expanded;localStorage.setItem('gex-size',expanded?'full':'split');layout();render();});
  const resize=el('input');resize.type='range';resize.min='28';resize.max='70';resize.value=String(size);resize.ariaLabel='Underlying pane height';
@@ -173,19 +214,24 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
    if(page==='combined'&&rows.length&&!archive&&!job&&root.isConnected)render();
  });
  sizing.observe(root);
- function close(){window.removeEventListener('message',onStudy);observeSlot.disconnect();nav.classList.remove('orb-source-hidden');if(orbDesk)app.classList.remove('orb-replay-hidden');sizing.disconnect();epoch++;serial++;job?.terminate();clearInterval(timer);mount?.destroy();paper?.destroy();root.remove();app.style.height=saved;window.dispatchEvent(new Event('resize'));}
+ let menu:ReturnType<typeof openMenu>|undefined;
+ function close(){menu?.close();window.removeEventListener('message',onStudy);observeSlot.disconnect();nav.classList.remove('orb-source-hidden');if(orbDesk)app.classList.remove('orb-replay-hidden');sizing.disconnect();epoch++;serial++;job?.terminate();clearInterval(timer);mount?.destroy();paper?.destroy();root.remove();app.style.height=saved;window.dispatchEvent(new Event('resize'));}
  const link=btn('Follow chart',()=>{linked=!linked;playing=false;stamp='';showOrb=false;render();});
  let windowStudy:ReturnType<typeof orbWindow>|undefined;
  let directory:Awaited<ReturnType<typeof contractDirectory>>|undefined,contractExpiry='';
  let topBook:Awaited<ReturnType<typeof mcxTopOfBook>>|undefined,filterL1="Two-sided";
  let archive:ReturnType<typeof mcxArchive>|undefined,month=0,board=false;
  file.type='file';file.accept='.ndjson,.jsonl,.json';file.ariaLabel='Load GEX chain';
- header.append(el('strong','OPTIONS  /  LMF     ·     OFFLINE'),file,link,resize,expand,btn('Close',close));
+ header.append(el('strong','OPTIONS  /  LMF     ·     OFFLINE'));
+ const controls=orbDesk?el('span'):header;
+ if(orbDesk){controls.hidden=true;header.append(liveMode,replayMode,connection,controls);showMode();}
+ controls.append(file,link,resize,expand,btn('Close',close));
  root.append(header,tools,status,content);layout();
  function clear(keep=false){
    serial++;job?.terminate();job=undefined;
    if(!keep){mount?.destroy();mount=undefined;retainedChart=undefined;retainedView=undefined;}
-   if(orbFrame){observeSlot.disconnect();slot=undefined;orbFrame.hidden=true;if(page!=='combined')focusOrb=false;}
+   fullChart.hidden=true;
+   if(orbFrame){observeSlot.disconnect();slot=undefined;orbFrame.hidden=true;if(page!=='combined'||!showOrb)focusOrb=false;}
    content.replaceChildren();status.replaceChildren();
  }
  function block(reason:string){
@@ -211,8 +257,34 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
  };
  let relayMCX=false,pinned=false;
  const pin=/^#gex-copy=([a-f0-9]{64})$/.exec(location.hash)?.[1];
- if(pin&&location.hostname==='127.0.0.1'&&location.protocol==='http:'){
-   header.insertBefore(btn('Relay copy',()=>void load(undefined,pin)),link);
+ const reload=pin&&location.hostname==='127.0.0.1'&&location.protocol==='http:'?()=>void load(undefined,pin):undefined;
+ // The existing replay launcher clicks this exact label once its feed is ready.
+ if(reload)controls.insertBefore(btn('Relay copy',reload),link);
+ if(orbDesk){
+   const dismiss=()=>menu?.close();
+   const more=btn('\u22ee More',()=>{
+     if(menu){dismiss();return;}
+     const items:MenuItem[]=[{id:'import',label:'Import historical GEX',tip:'Open a saved GEX report or option chain.'}];
+     if(reload)items.push({id:'reload',label:'Reload research data',tip:'Reload the saved research copy from this chart server.'});
+     if(!link.hidden)items.push({id:'link',label:link.textContent!,tip:linked?
+       'Explore past reports without following replay depth.':'Match research time to the replay chart again.'});
+     items.push({id:'open',label:'Open 18108',tip:'Open the original chart in a new tab.'});
+     items.push({id:'close',label:'Close dashboard',action:true,tip:'Return to the underlying replay workspace.'});
+     menu=openMenu(more,items,'',{onPreview:()=>{},onSelect(id){
+       if(id==='import')file.click();
+       if(id==='reload')reload?.();
+       if(id==='link')link.click();
+       if(id==='open')window.open(orbUrl,'_blank','noopener,noreferrer');
+       if(id==='close')close();
+     }},'right',{title:'Chart tools',keepPanel:true,onClose(){
+       window.removeEventListener('blur',dismiss);menu=undefined;more.ariaExpanded='false';
+     }});
+     more.ariaExpanded='true';
+     window.addEventListener('blur',dismiss);
+   });
+   more.ariaLabel='More';more.ariaExpanded='false';more.setAttribute('aria-haspopup','listbox');
+   setTip(more,'Import data, review history or close the dashboard.');
+   header.append(fullChart,more);
  }
  file.onchange=()=>{const selected=file.files?.[0];file.value='';if(selected)void load(selected);};
  let orbChain:ReturnType<typeof orbCommodity>|undefined;
@@ -410,7 +482,8 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
    details.append(table);content.append(details);
  }
  function render(){
-   const independent=showOrb&&page==='combined'&&rows.length>0&&!archive;
+   showMode();
+   const independent=showOrb&&page==='combined'&&!archive&&!windowStudy&&!directory&&(rows.length>0||orbDesk);
    nav.classList.toggle('orb-source-hidden',independent);
    root.classList.toggle('orb-only',independent);
    clear(!!mount&&!!retainedChart&&retainedView===page&&rows.length>0);tools.replaceChildren();link.textContent=linked?'Independent research':'Follow chart';
@@ -482,14 +555,14 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
      content.append(el('small','Response SHA-256 '+a.source));return;
    }
    if(archive){commodity(archive);return;}
-   if(!rows.length){header.querySelector('strong')!.textContent='OPTIONS / LMF · OFFLINE';status.textContent='Load a local india-session-v1 report or an MCX archive (.json). Linked mode requires matching typed depth replay.';return;}
+   if(!independent&&!rows.length){header.querySelector('strong')!.textContent='OPTIONS / LMF · OFFLINE';status.textContent='Load a local india-session-v1 report or an MCX archive (.json). Linked mode requires matching typed depth replay.';return;}
    if(independent){
      // Never attach replay prices, options, paper gates or a clock to the ORB frame.
      playing=false;delete root.dataset.time;root.dataset.state='research';
      header.querySelector('strong')!.textContent='ONE CHART  /  ORB 18108';
      const bar=tabs(),desk=el('div','','desk orb-desk'),main=el('div','','centre');
      desk.style.display='block';desk.append(main);content.append(bar,desk);
-     desk.style.setProperty('--orb-height',Math.max(340,root.clientHeight-desk.offsetTop-52)+'px');
+     desk.style.setProperty('--orb-height',Math.max(340,root.clientHeight-desk.offsetTop-18)+'px');
      displayOrb(main);positionOrb();return;
    }
    const c=linked?cursor():null;
@@ -664,13 +737,12 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
          }
          left.insertBefore(tape,left.children[2]);
        }
-       const stats=depthStats(c.book,half),grid=el('div','','ladder');
-       for(const [side,items,color] of [['Ask',c.book.asks,'#ff7474'],['Bid',c.book.bids,'#25e9bc']] as const){
-         let total=0;grid.append(el('small',side),el('small','Qty'),el('small','Σ'));
-         for(const [p,q] of items.slice(0,5)){total+=q;for(const val of [p,q,total]){const cell=el('span',fmt(val));cell.style.color=color;grid.append(cell);}}
+       const ladder=premiumLadder(c.book,half),stats=ladder.reading!,grid=el('div','','ladder');
+       for(const [side,items,color] of [['Ask',ladder.asks,'#ff7474'],['Bid',ladder.bids,'#25e9bc']] as const){
+         grid.append(el('small',side),el('small','Qty'),el('small','Σ'));
+         for(const row of items)for(const val of row){const cell=el('span',fmt(val));cell.style.color=color;grid.append(cell);}
        }
-       const [bid,ask]=[c.book.bids[0],c.book.asks[0]];
-       const micro=(ask[0]*bid[1]+bid[0]*ask[1])/(bid[1]+ask[1]);
+       const micro=stats.micro;
        if(c.microprice!==undefined&&(!Number.isFinite(Number(c.microprice))||Math.abs(micro-Number(c.microprice))>8*Number.EPSILON*micro))throw Error('DepthLens price disagreement');
        left.append(grid,pair(c.microprice===undefined?'Local microprice':'DepthLens microprice',micro.toFixed(4)),pair('Spread',fmt(stats.ask.touch-stats.bid.touch)),el('hr'),el('h3','LT weighted depth'),
          select('Half-life bp',LT_HALF_LIVES.map(x=>x+' bp'),half+' bp',v=>{half=parseInt(v);render();}),
@@ -897,10 +969,11 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
      const id=serial;
      if(page==='board'){
        const ranked=v.expiries.flatMap(e=>e.strikes.map(s=>({expiry:e.expiry,strike:s.strike,net:s.CE+s.PE}))).sort((a,b)=>b.net-a.net);
+       const {plus,minus}=extremes(ranked);
        const extreme=ranked.slice().sort((a,b)=>Math.abs(b.net)-Math.abs(a.net));
        const stat=(name:string,a:typeof ranked[number]|undefined)=>card(name,a?cr(a.net):'—',a?fmt(a.strike)+' · '+a.expiry:'No matching exposure');
        const totals=el('div','','cards');
-       totals.append(card('Selected net',cr(v.net),cr(v.gross)+' gross'),stat('Largest positive',ranked.find(a=>a.net>0)),stat('Largest negative',ranked.slice().reverse().find(a=>a.net<0)),
+       totals.append(card('Selected net',cr(v.net),cr(v.gross)+' gross'),stat('Largest positive',plus??undefined),stat('Largest negative',minus??undefined),
          stat('Strongest absolute',extreme[0]),card('Expiry concentration',fmt(100*v.expiries.reduce((s,e)=>s+(e.gross/v.gross)**2,0))+'%','Gross-share HHI'));
        if(signed)main.append(totals);
        const prior=history.at(-2),older=history.at(-3);
@@ -966,11 +1039,13 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null){
    }catch(e){block(e instanceof Error?e.message:'Snapshot unavailable');}
  }
  const timer=window.setInterval(()=>{
+   if(freshUntil&&Date.now()>=freshUntil){freshUntil=0;showMode();}
    if(!rows.length||showOrb&&page==='combined')return;
    if(playing&&!job){if(index+1<rows.length&&(!linked||BigInt(rows[index+1].asOf)<=BigInt(cursor()?.last??'0')))seek(index+1);else{playing=false;render();}}
    else if(linked&&(cursor()?.stamp??'')!==stamp)render();
  },250);
  render();
+ if(startLive&&orbDesk)reload?.();
 }
 function table(host:HTMLElement,keys:string[],data:string[][]){
  const t=el('table','','board'),h=t.createTHead().insertRow();

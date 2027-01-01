@@ -91,3 +91,12 @@ test('paper estimates can demand available units and a maximum debit including f
  assert.equal(comparePaperContracts({...verified,maxDebit:51}).status,'BLOCKED');
  assert.equal(comparePaperContracts({...verified,maxDebit:52}).status,'PAPER');
 });
+
+test('observed exit rejects crossed, locked and off-grid quotes, invalid lots and expired contracts',()=>{
+ const leg=option('CE',100,'a'),q={key:'a',observed:ns(1),bid:3,ask:3.2,availableUnits:25};
+ const status=(o=leg,quote=q)=>assessObservedPaperExit(o,1,quote,ns(2),'1800000000000').status;
+ assert.equal(status(),'OBSERVED_QUOTE');
+ for(const ask of [2.95,3,3.01,NaN])assert.equal(status(leg,{...q,ask}),'BLOCKED');
+ for(const lot of [-1,0,1.5])assert.equal(status({...leg,lot}),'BLOCKED');
+ assert.equal(status({...leg,settlement:ns(2)}),'BLOCKED');
+});

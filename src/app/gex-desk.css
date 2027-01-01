@@ -1,0 +1,151 @@
+/* The original map still owns its panes and theme. Reserve space outside the plot. */
+:root{--one-floor:168px;--one-rail:clamp(246px,16vw,325px);--one-cards:76px}
+.one-mode main.one-open{position:relative;margin-right:var(--one-rail)}
+.one-guide,.one-book,.one-lower,.one-summary,.one-moments{font:12px/1.4 system-ui;font-variant-numeric:tabular-nums;color:var(--text);background:var(--panel)}
+.one-guide{position:absolute;left:100%;width:var(--one-rail);top:0;bottom:0;overflow:auto;scrollbar-width:thin;border-left:1px solid #819bb566;z-index:3}
+.one-guide section,.one-guide details{padding:7px 12px;border-bottom:1px solid #93acc655}
+.one-guide strong,.one-guide small,.one-guide output{display:block}
+.one-guide small{white-space:pre-line}
+.one-guide small,.one-guide output,.one-guide details{font-size:11px}
+.one-guide strong{font-size:13px;margin-bottom:3px}
+.one-guide output,.one-guide details div,.one-guide section>div{white-space:pre-line}
+.one-guide details summary{cursor:pointer}
+.one-guide details div{overflow-wrap:anywhere}
+.one-guide canvas{display:block;height:32px;width:100%}
+.one-guide input,.one-guide button,.one-moments button{font:inherit;border:1px solid #90a7bf88;border-radius:4px;color:inherit;background:var(--panel);padding:2px 5px;min-width:0}
+.one-guide button,.one-moments button{cursor:pointer}
+.one-guide button[aria-pressed=true],.one-moments button:hover,.one-guide button:hover{background:#07546c;color:white}
+.one-guide input[type=range]{width:100%;padding:0}
+.one-values{display:flex;gap:4px;margin-bottom:4px}
+.one-values>*{flex:1 1 30%}
+.one-values button:last-child{flex:2 1 60%}
+.one-levels>div{display:grid;grid-template-columns:1fr 1fr 1fr;text-align:right}
+.one-levels>div span:first-child{text-align:left;font-weight:600}
+.one-levels>div:nth-child(1){color:#008663}
+.one-levels>div:nth-child(2){color:#bc1f78}
+.one-levels>div:nth-child(5){color:#995300}
+.one-summary,.one-moments,.one-moments>div{display:flex;gap:12px;align-items:center;white-space:nowrap;overflow:auto;scrollbar-width:thin}
+.one-summary{height:29px;padding:0 9px;border-top:1px solid #90aac255;color:inherit}
+.one-summary>*+*{border-left:1px solid #93acc655;padding-left:12px}
+.one-moments{height:25px;padding:0 9px;background:transparent;color:inherit}
+.one-moments>div{gap:5px}
+.one-moments button{font-size:11px;padding:0 6px;color:#126397;border-color:transparent;flex:none}
+.one-moments input{margin-left:auto;width:120px}
+.one-book{order:10;white-space:pre;flex:none;padding:7px 9px;border-top:1px solid #839fb966;max-height:43%;overflow:auto;font:12px/1.55 Consolas,monospace}
+.one-book div+div{margin-top:6px;color:var(--text)}
+.flow-col[data-state=rail] .one-book{display:none}
+.one-lower,#map-exposure #map-analytics{position:fixed;left:0;right:0;bottom:0;z-index:3;background:var(--panel);color:var(--text)}
+.one-lower{height:calc(var(--one-floor) - var(--one-cards) - 29px);bottom:calc(var(--one-cards) + 29px);border-top:1px solid #8ea8bf66;overflow:hidden}
+.one-lower canvas,.one-lower>div{position:absolute;top:0;height:100%}
+.one-lower>div{display:grid;align-content:center;line-height:1.45;font-size:11px;overflow:auto}
+#map-exposure #map-analytics{height:calc(var(--one-cards) + 29px);overflow:hidden}
+#map-exposure #map-analytics>div:first-child{height:28px;padding:0 8px}
+#map-exposure #map-analytics .gex-histogram{height:23px}
+#map-exposure #map-analytics canvas{width:100%;height:9px}
+#map-exposure #map-analytics>div+div>div{padding:3px 12px}
+#map-exposure #map-analytics>div+div{align-items:start}
+#map-exposure .one-summary{background:var(--panel)}
+#map-exposure .one-summary span{color:inherit}
+#map-exposure{overflow:hidden}
+.one-details{display:none}
+@media(max-height:830px){
+ .one-details{display:block}
+ body.one-active:not(.one-detail){--one-save:94px}
+ body.one-active:not(.one-detail) #india-nav{height:34px!important;scrollbar-width:thin}
+ body.one-active:not(.one-detail) #map-exposure{height:92px!important}
+ body.one-active:not(.one-detail) #map-exposure>div:nth-child(2),body.one-active:not(.one-detail) .one-info{display:none!important}
+ body.one-active:not(.one-detail) .one-summary{height:29px}
+ .one-guide .one-levels>div{line-height:14px}
+ .one-guide small{font-size:10.5px}
+ .one-guide section{padding-block:3px}
+}
+@media(max-height:700px){
+ .one-mode main.one-open{margin-right:244px}
+ .one-mode main.one-open .one-guide{width:244px}
+ .one-guide .one-levels{display:grid;gap:1px}
+ .one-guide .one-levels>div{line-height:15px}
+ .one-guide .one-values{margin:0}
+ .one-guide strong{margin:0}
+}
+
+#map-exposure.one-review .one-info{visibility:hidden}
+#map-exposure.one-review .one-summary{background:#fff0cd;color:#523100}
+#map-exposure .one-moments button{color:var(--text);background:var(--panel)}
+#map-exposure .one-moments button:hover{background:#07546c;color:white}
+#map-exposure .one-moments button:disabled{opacity:.6}
+.one-mode main{overflow:visible}
+.one-mode .chart-col{overflow:auto;scrollbar-width:thin}
+.one-guide .one-values input{width:0}
+.one-mode .pane.cvd .one-book{max-height:44%;overflow:auto}
+.one-lower>div{white-space:nowrap;text-overflow:ellipsis}
+.one-lower>div>div{overflow:hidden;text-overflow:ellipsis}
+@media(max-height:950px){.one-guide section{padding:4px 8px}.one-guide canvas{height:20px}.one-guide{font-size:11px}}
+.one-mode main[data-theme=dark] .one-guide,.one-mode .one-guide{background:var(--panel)}
+body:has(.pane.heat[data-map-theme=dark]) .one-levels>div{color:var(--text)}
+@media(max-width:1500px),(max-height:850px){
+ :root{--one-floor:153px;--one-cards:70px;--one-rail:224px}
+ .one-guide section{padding:4px 8px}
+ .one-guide,.one-summary,.one-moments{font-size:11px}
+ .one-guide strong{font-size:12px}
+ .one-guide canvas{height:20px}
+ .one-summary{gap:6px}
+ .one-lower>div{line-height:1.25}
+ #map-exposure #map-analytics>div+div>div{padding:2px 6px;line-height:16px}
+}
+@media(max-width:1050px){
+ .one-mode main.one-open{margin-right:0}
+ .one-guide{left:auto;right:0}
+ #map-exposure #map-analytics{overflow:auto}
+}
+
+
+/* Premium prices stay outside the underlying plot and its original tape. */
+.one-mode main.one-premium-open{position:relative;margin-left:224px}
+.one-premium{position:absolute;right:100%;top:0;bottom:0;width:224px;box-sizing:border-box;overflow:auto;scrollbar-width:thin;z-index:4;background:var(--panel);color:var(--text);font:12px/1.45 system-ui;font-variant-numeric:tabular-nums;padding:0 9px 10px;border-right:1px solid #819bb566}
+.one-premium[hidden],.one-premium button[hidden]{display:none}
+.one-premium header,.one-metric,.one-checks>div>div{display:flex;justify-content:space-between;align-items:center;gap:5px}
+.one-premium header{position:sticky;top:0;background:var(--panel);padding-block:5px}
+.one-premium header strong{margin-right:auto}
+.one-premium button{font:inherit;cursor:pointer;padding:2px 6px;background:var(--panel);color:inherit;border:1px solid #90a7bf88;border-radius:4px}
+.one-premium button[aria-pressed=true],.one-premium button:hover{background:#07546c;color:white}
+.one-premium small{display:block;white-space:pre-line;overflow-wrap:anywhere;font-size:11px}
+.one-premium>div>strong{display:block;border-top:1px solid #819bb566;padding-top:6px;margin-top:7px}
+.one-premium>button{width:100%;margin-top:5px}
+.one-ladder{display:grid;grid-template-columns:auto auto auto;column-gap:5px;text-align:right;padding-block:4px;overflow-x:auto}
+.one-ladder small{opacity:.8}
+.one-ladder span:first-of-type,.one-metric b{font-weight:600}
+.one-ladder[data-side=Ask] span{color:light-dark(#a43030,#ff918d)}
+.one-ladder[data-side=Bid] span{color:light-dark(#006858,#49dfbe)}
+.one-ladder[data-side]{color-scheme:light}
+main[data-theme=dark] .one-ladder[data-side]{color-scheme:dark}
+.one-checks>div>div{flex-wrap:wrap;gap:0 4px;border-bottom:1px solid #819bb533;padding:3px 0}
+.one-checks small{flex-basis:100%;opacity:.86}
+.one-checks summary{font-weight:600}
+@media(max-width:1250px){
+ .one-mode main.one-premium-open{margin-left:0}
+ .one-premium{left:0;right:auto;box-shadow:2px 0 8px #0002}
+}
+
+/* Reuse the summary line so the chart keeps its vertical space. */
+.one-pair{display:flex;gap:4px;flex:none}
+#map-exposure .one-pair button{font:600 11px/19px system-ui;font-variant-numeric:tabular-nums;padding:0 7px;border:1px solid #879db277;border-radius:4px;color:inherit;background:transparent;cursor:pointer}
+#map-exposure .one-pair button.has-depth{border-color:#159584}
+#map-exposure .one-pair button:hover,#map-exposure .one-pair button[aria-pressed=true]{color:white;background:#07546c;border-color:#138ba2}
+.one-instrument:not(:empty){font-weight:600;border-bottom:1px solid #819bb555;margin-bottom:4px;padding-bottom:4px}
+@media(max-width:900px){
+ .one-summary{gap:6px;padding-inline:3px}
+ .one-summary>strong{max-width:38vw;flex:none;overflow:hidden;text-overflow:ellipsis}
+ .one-summary>.one-pair{padding-left:4px}
+ #map-exposure .one-pair button{padding-inline:4px;font-size:10px}
+}
+@media(max-width:560px){
+ .one-summary>.one-pair{order:-1;border:0;padding:0}
+}
+
+/* The stale/empty chart has no main pane to anchor these panels yet. */
+#map-exposure:has(> .one-premium){position:relative;overflow:visible}
+#map-exposure > :is(.one-premium,.one-guide){
+ top:100%;bottom:auto;height:max(90px,calc(100dvh - var(--one-floor) - 100% - 110px));box-sizing:border-box
+}
+#map-exposure > .one-premium{left:0;right:auto}
+#map-exposure > .one-guide{right:0;left:auto}

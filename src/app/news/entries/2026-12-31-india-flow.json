@@ -1,0 +1,19 @@
+{
+ "id": "2026-12-31-india-flow",
+ "date": "2026-12-31",
+ "kind": "new",
+ "text": {
+  "en": "On the India chart, Check records can compare depth units and estimate CE and PE flow from paired observations. Estimates cannot confirm a trade.",
+  "de": "Im Indien-Chart prüft Check records die Einheiten der Markttiefe und schätzt CE- und PE-Flüsse aus paarweisen Beobachtungen. Schätzungen bestätigen keine Trades.",
+  "es": "En el gráfico de India, Check records compara unidades de profundidad y estima el flujo CE y PE con observaciones emparejadas. Las estimaciones no confirman operaciones.",
+  "fr": "Sur le graphique Inde, Check records compare les unités de profondeur et estime les flux CE et PE à partir de données appariées. Ces estimations ne confirment aucune transaction.",
+  "it": "Nel grafico India, Check records confronta le unità di profondità e stima i flussi CE e PE da osservazioni abbinate. Le stime non confermano le operazioni.",
+  "ja": "インドのチャートで Check records を使うと、板数量の単位を比較し、ペアの観測値から CE と PE のフローを推定できます。推定値は取引を裏付けるものではありません。",
+  "ko": "인도 차트에서 Check records로 호가 수량 단위를 비교하고 짝을 이룬 관측값으로 CE 및 PE 흐름을 추정합니다. 추정값은 거래를 확인해 주지 않습니다.",
+  "pt": "No gráfico da Índia, Check records compara unidades de profundidade e estima os fluxos CE e PE com observações pareadas. Estimativas não confirmam operações.",
+  "ru": "На графике Индии Check records сравнивает единицы глубины рынка и оценивает потоки CE и PE по парным наблюдениям. Оценки не подтверждают сделки.",
+  "tr": "Hindistan grafiğinde Check records, derinlik birimlerini karşılaştırır ve eşleşen gözlemlerden CE ve PE akışını tahmin eder. Tahminler işlemi doğrulamaz.",
+  "uk": "На графіку Індії Check records порівнює одиниці глибини ринку й оцінює потоки CE та PE за парними спостереженнями. Оцінки не підтверджують угоди.",
+  "zh": "在印度图表中，Check records 可比较深度数量单位，并根据配对观测值估算 CE 和 PE 流向。估算值不能用于确认交易。"
+ }
+}

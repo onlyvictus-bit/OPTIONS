@@ -13,7 +13,7 @@ export function showCandles(live:boolean){
  for(const s of [5,15,60,300])select.add(new Option(s<60?s+' sec':s/60+' min',String(s)));
  head.append(select,label);wrap.append(head,canvas);app.before(wrap);
  const css=document.createElement('style');css.textContent='#app{height:calc(100dvh - 264px - var(--map-gex-height, 0px))!important} #orb-candles button{background:#203649;color:#e6f5ff;border:1px solid #50718a;border-radius:4px;font:16px/20px system-ui;min-width:30px;cursor:pointer} #orb-candles button:hover{background:#386180}'+(live?'#app:empty{display:none}body{background:#101d2b}':'');document.head.append(css);
- let mode='normal',offset=0,limit=0,hover=-1,precision=2,stepSize=.1,name='',status=t('Waiting for ORB'),last=0,key='',archive:Archive={};
+ let mode=live?'min':'normal',offset=0,limit=0,hover=-1,precision=2,stepSize=.1,name='',status=t('Waiting for ORB'),last=0,key='',archive:Archive={};
  let walls:{price:number;quantity:number}[]=[];
  const pts:{t:number;p:number}[]=[];
  function button(title:string,text:string,fn:()=>void){
@@ -31,6 +31,7 @@ export function showCandles(live:boolean){
    draw();window.dispatchEvent(new Event('resize'));
  }
  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&mode==='max')resize('normal');});
+ if(live)resize('min');
  const ist=(t:number)=>new Date(t).toLocaleTimeString('en-GB',{timeZone:INDIA_TIME_ZONE,hour12:false});
  const day=(t:number)=>new Date(t).toLocaleDateString('en-IN',{timeZone:INDIA_TIME_ZONE});
  canvas.onwheel=e=>{if(!limit)return;e.preventDefault();offset=Math.min(limit,Math.max(0,offset+Math.sign(e.deltaY)*8));hover=-1;draw();};

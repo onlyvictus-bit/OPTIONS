@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {clockChange,scenario,matchFlowReview} from '../src/app/gex-one.ts';
 import assert from 'node:assert/strict';
 import {mcxArchive} from '../backend/gex-mcx.ts';
 import {black76} from '../backend/gex.ts';
@@ -192,6 +193,8 @@ test('MCX selected strike quote batch preserves distinct trade times and partial
    bids:[[100,2],[99.5,3]],asks:[[100.5,4]]}]));
  const input={...expected,received_at_ms:received,books};
  const parse=(change={},now=received)=>commodityDepth({...input,...change},expected,[.5,.5,.5],now);
+ assert.throws(()=>parse({chainAt:received-70001},received));
+ assert.throws(()=>commodityDepth({...input,chainAt:received-70001},{...expected,chainAt:received-70001},[.5,.5,.5],received));
  const q=parse();
  assert.equal(q[1].last,received-9000);assert.equal(q[2].last,received-8000);
  assert.deepEqual(q[0].bids,books['3'].bids);
@@ -202,6 +205,14 @@ test('MCX selected strike quote batch preserves distinct trade times and partial
  for(const c of [{last_trade_time:'29/12/2026 12:00:01'},{bids:[[100,2],[100,1]]},{asks:[[99,1]]},
    {bids:[[99.1,1]]},{bids:[[100,4294967296]]},{bids:[[100,0]]},{asks:Array(6).fill([101,1])}])assert.throws(()=>leg(c));
  assert.equal(leg({last_trade_time:'01/01/1980 00:00:00'})[1].last,null);
+ const trade={key:'1',id:'print-1',at:received-9000,price:101,qty:4};
+ assert.equal(q[1].trades,undefined);
+ assert.deepEqual(leg({trades:[trade]})[1].trades,[trade]);
+ assert.deepEqual(leg({trades:[]})[1].trades,[]);
+ for(const trades of [[trade,trade],[{...trade,key:'2'}],[{...trade,qty:0}],[{...trade,price:101.1}],
+   [{...trade,at:received+1}],[{...trade,at:received-16000}],[{...trade,id:''}],
+   [trade,{...trade,id:'previous',at:trade.at-1}],[{...trade,side:'buyer'}]])assert.throws(()=>leg({trades}));
+
 });
 test('verified MCX link, paired identity, quote time and normalized gamma fail closed',()=>{
  const at=Date.parse('2026-12-29T12:00:00+05:30'),expiry='2026-12-31',future='2027-02-05';
@@ -212,6 +223,17 @@ test('verified MCX link, paired identity, quote time and normalized gamma fail c
    options:{symbol:'TEST',expiry,basis:'MCX_FUTURE',reference_id:'3',future_expiry:future,spot:100,contracts}}]};
  const parse=()=>orbCommodity(JSON.stringify(d));
  const row=parse().series[0];assert.equal(row.levels?.callWall,100);assert.equal(row.levels?.putWall,100);
+ const batch={future:'3',ce:'1',pe:'2',chainAt:at,symbol:'TEST',strike:100,expiry,received_at_ms:at+500,generation:2,
+   books:Object.fromEntries(['1','2','3'].map(id=>[id,{bids:[[1,2]],asks:[[1.05,3]]}]))};
+ const file={kind:'depth-batch',chain:{...d,generation:2},batch,futureTick:.05,asOf:at+600,source:'fixture'};
+ const result=checkLocalRecords(file);
+ assert.ok('kind' in result&&result.kind==='depth-batch');
+ assert.equal(result.books.length,3);assert.equal(result.complete,false);
+ assert.equal(result.books[1].last,null);
+ for(const changes of [{ce:'2'},{future:'1'},{strike:101},{generation:3},{expiry:'2027-01-15'}])
+   assert.throws(()=>checkLocalRecords({...file,batch:{...batch,...changes}}));
+ assert.throws(()=>checkLocalRecords({...file,asOf:at+30000}));
+ assert.throws(()=>checkLocalRecords({...file,futureTick:1}));
  assert.equal(row.levels?.flips.length,0);assert.equal(row.audit[0].iv,.2);assert.equal(row.audit[0].consistent,false);
  assert.ok(Math.abs(row.levels!.net-black76(100,100,.2,(Date.parse(expiry+'T23:55:00+05:30')-at)/31536000000,'CE',0).gamma*100*100*.01*10)<1e-10);
  for(const bad of [{reference_id:'4'},{future_expiry:expiry},{basis:'MCX_ROOT'},{contracts:contracts.slice(1)},{contracts:[contracts[0],contracts[0]]}]){
@@ -267,6 +289,17 @@ test('paired forward and IV isolate a stale header, inconsistent IV, broken pair
  assert.equal(wallRoom('PE',98,100,90,undefined),false);
  const book={symbol:'TEST',exchange_segment:'MCX_COMM',security_id:'3',expiry:future,at};
  const snapshot=orbCommodity(JSON.stringify(data),'paired');
+ const before=JSON.stringify(s);
+ const zero=scenario(s,s.price,0,0,100);
+ assert.ok(Math.abs(zero.net-s.levels.net)<1e-7&&Math.abs(zero.gross-s.levels.gross)<1e-7);
+ assert.equal(zero.delta,0);
+ assert.equal(clockChange(s,15),scenario(s,100,15,0,100).delta);
+ assert.equal(clockChange(s,0,1),scenario(s,100,0,1,100).delta);
+ assert.equal(clockChange(s,525600),null);
+ assert.equal(clockChange(s,0,-1000),null);
+ assert.equal(clockChange({...s,audit:s.audit.map(x=>({...x,greeks:null}))},30),null);
+ assert.equal(scenario(s,101,0,0,101).ce,null);
+ assert.equal(JSON.stringify(s),before);
  const sized=structuredClone(data);
  const [bidOnly,askOnly,both]=sized.series[0].options.contracts;
  Object.assign(bidOnly,{top_bid_quantity:17,top_ask_quantity:-1});
@@ -326,6 +359,9 @@ test('paired forward and IV isolate a stale header, inconsistent IV, broken pair
  const changed={...s,at:at+30000,audit:s.audit.map((x,i)=>i?x:{...x,contracts:x.contracts+12,volume:x.volume+4})};
  const second=chartSample(changed,s);
  assert.equal(second.oi,12);
+ assert.deepEqual(second.volumeChange,{CE:4,PE:0});
+ assert.equal(first.volumeChange,null);
+ assert.equal(chartSample({...changed,audit:changed.audit.map(x=>({...x,volume:0}))},s).volumeChange,null);
  assert.ok(Math.abs(second.flow!-4*s.audit[0].greeks!.delta)<1e-9);
  assert.equal(chartSample({...changed,at:at+90000},s).flow,null);
  assert.equal(chartSample({...changed,expiry:'2027-01-28'},s).oi,null);
@@ -394,4 +430,147 @@ test('no exposure or opacity when the chart has no market yet',()=>{
  assert.equal(exposureWidth(1120,empty),0);
  assert.equal(liquidityOpacity(empty),'');
  assert.equal(exposureWidth(1120,'dhan:NSE_EQ:7'),0);
+});
+
+test('quantity scale separates final open interest and same-event bid/ask evidence',()=>{
+ const keys=['2026-12-28','2026-12-29'].flatMap(day=>['CE','PE'].map(right=>({day,right,symbol:'GOLD',expiry:'2026-12-31',strike:123000})));
+ const a=keys.map(x=>({...x,stage:'final',source:'feed',oi:300}));
+ const b=keys.map(x=>({...x,stage:'final',source:'exchange',unit:'lots',oi:3}));
+ const versioned=a.map(x=>({...x,revision:'master-A'}));
+ assert.equal(compareFinalOi(versioned,b.map(x=>({...x,revision:'master-B'}))).scale.reportedPerLot,null);
+ assert.equal(compareFinalOi(versioned,b).scale.reportedPerLot,null);
+ assert.equal(compareFinalOi(versioned,b.map(x=>({...x,revision:'master-A'}))).scale.reportedPerLot,100);
+ assert.equal(compareFinalOi(a,b).scale.reportedPerLot,100);
+ assert.equal(compareFinalOi(a,b).scale.pairedDays,2);
+ assert.equal(compareFinalOi(a,b).pairedDays.length,0);
+ assert.equal(compareFinalOi(a,[b[0],{...b[1],oi:0},...b.slice(2)]).scale.pairedDays,1);
+ assert.equal(compareFinalOi(a,b).status,'MISMATCH');
+ assert.equal(compareFinalOi(a,[...b.slice(0,3),{...b[3],oi:2}]).scale.reportedPerLot,null);
+ assert.equal(compareFinalOi(a,b.slice(1)).scale.reportedPerLot,null);
+ assert.equal(compareFinalOi(a.slice(0,2),b.slice(0,2)).scale.reportedPerLot,null);
+ const rows=keys.flatMap(x=>['bid','ask'].map(side=>({...x,side,level:1,price:side==='bid'?110:111,
+    time:String(BigInt(Date.parse(x.day+'T10:00:00+05:30'))*1000000n),id:x.right==='CE'?'1001':'1002',revision:'dated-master',tick:.05})));
+ const provider=rows.map(x=>({...x,source:'feed',quantity:60}));
+ const exchange=rows.map(x=>({...x,source:'exchange',unit:'lots',quantity:2}));
+ const ok=compareDepthUnits(provider,exchange);
+ assert.equal(ok.scale.reportedPerLot,30);
+ assert.throws(()=>compareDepthUnits(provider,exchange.map(r=>({...r,price:r.side==='ask'?109:110}))));
+ assert.throws(()=>compareDepthUnits(provider,exchange.map(r=>({...r,source:'feed'}))));
+ assert.equal(ok.verified,false);
+ assert.equal(compareDepthUnits(provider,exchange.slice(1)).scale.reportedPerLot,null);
+ assert.throws(()=>compareDepthUnits(provider,exchange.concat(exchange[0])));
+ assert.equal(compareDepthUnits(provider,exchange.map(x=>({...x,id:'77'}))).scale.reportedPerLot,null);
+ assert.equal(compareDepthUnits(provider,exchange.map(x=>({...x,time:String(BigInt(x.time)+1n)}))).scale.reportedPerLot,null);
+});
+import {compareDepthUnits,optionFlowAudit} from '../backend/gex-mcx.ts';
+test('Indian option bursts require venue-side contiguous paired tape and a complete baseline',()=>{
+ const start=BigInt(Date.parse('2026-12-29T10:00:00+05:30'))*1000000n;
+ const stamp=(i:number)=>String(start+BigInt(i)*1000000000n);
+ const leg=(right:string,id:string)=>({right,key:'MCX_COMM:'+id,tick:.05,first:'1',last:'13',trades:Array.from({length:13},(_,i)=>({
+   id:String(i+1),key:'MCX_COMM:'+id,source:'classified',sequence:String(i+1),exchange:stamp(i+1),received:stamp(i+1),
+   price:100,qty:i===12?100:1+i%2,side:right==='CE'?'buy':'sell'}))});
+ const packet={kind:'flow',segment:'MCX_COMM',symbol:'GOLD',expiry:'2026-12-31',strike:123000,source:'test',
+    classification:'venue-side',unit:'reported',coverage:'complete',start:stamp(0),through:stamp(13),
+    policy:{windowSec:1,baselineSec:12,k:4,minQuantity:20,reference:'test'},ce:leg('CE','101'),pe:leg('PE','102')};
+ const file={...packet,kind:'futures-tape',contract:{...leg('FUT','500'),right:'FUT'}};
+ const result=checkLocalRecords(file);
+ assert.ok('kind' in result&&result.kind==='futures-tape');
+ assert.equal(result.delta,-118);assert.equal(result.verified,false);
+ assert.throws(()=>checkLocalRecords({...file,classification:'estimated'}));
+ assert.throws(()=>checkLocalRecords({...file,contract:{...file.contract,last:'14'}}));
+ assert.throws(()=>checkLocalRecords({...file,contract:{...file.contract,right:'CE'}}));
+ const cooling=structuredClone(packet);
+ for(const leg of [cooling.ce,cooling.pe])leg.trades.forEach((q,i)=>{q.qty=i===12?30:100;});
+ const reduced=optionFlowAudit(cooling);
+ assert.equal(reduced.ce.burst,null);assert.equal(reduced.pe.burst,null);
+ const r=optionFlowAudit(packet);
+ assert.equal(r.ce.delta,118);assert.equal(r.pe.delta,-118);assert.equal(r.ce.burst?.delta,100);
+ assert.equal(r.pe.burst?.delta,-100);assert.equal(r.verified,false);
+ for(const bad of [{classification:'estimated'},{coverage:'unknown'},{ce:packet.pe},{through:stamp(12)},
+   {pe:{...packet.pe,last:'12'}},{ce:{...packet.ce,trades:packet.ce.trades.slice(1)}},
+   {policy:{...packet.policy,baselineSec:11}},{policy:{...packet.policy,k:NaN}},
+   {ce:{...packet.ce,trades:packet.ce.trades.map(x=>({...x,source:'inferred'}))}}]){
+   assert.throws(()=>optionFlowAudit({...packet,...bad}));
+ }
+});
+
+import {depthFailureText} from '../src/app/gex-native.ts';
+test('depth refusals distinguish generation, link, malformed batch and untrusted relay text',()=>{
+ assert.match(depthFailureText(409,'Commodity session changed'),/session/i);
+ assert.match(depthFailureText(409,'Contract mapping changed'),/link/i);
+ assert.match(depthFailureText(502,'Invalid quote batch'),/invalid/i);
+ assert.ok(!depthFailureText(502,'private upstream message').includes('private'));
+ assert.match(depthFailureText(429,{}),/cooldown/i);
+});
+
+test('estimated matched option updates use prior prices, high water and explicit unknown volume, never verified flow',()=>{
+ const start=Date.parse('2026-12-31T10:00:00+05:30');
+ const side=(right:string,id:string,dir:number)=>({right,key:'MCX_COMM:'+id,tick:.5,stream:id,
+   samples:Array.from({length:14},(_,i)=>({received:start+i*1000,time:start+i*1000,volume:100+Math.floor(i/2)*3+i%2+(i===13?99:0),
+     price:100+dir*i,quantity:i===13?80:2,bid:99+dir*i,ask:101+dir*i,bidQty:2,askQty:2}))});
+ const x={kind:'estimated-flow',segment:'MCX_COMM',symbol:'GOLD',expiry:'2026-12-31',strike:123000,source:'fixture',unit:'reported',
+   start:String(BigInt(start)*1000000n),through:String(BigInt(start+13000)*1000000n),policy:{reference:'fixture',windowSec:1,baselineSec:12,k:4,minQuantity:20},
+   ce:side('CE','579123',1),pe:side('PE','579195',-1)};
+ const run=(v:unknown)=>JSON.parse(JSON.stringify(checkLocalRecords(v)));
+ const stream=structuredClone(x);
+ stream.through=String(BigInt(x.through)+2000000000n);
+ for(const leg of [stream.ce,stream.pe]){
+   const last=leg.samples[13];
+   for(const j of [1,2])leg.samples.push({...last,time:last.time+j*1000,received:last.received+j*1000,volume:last.volume+j,quantity:1});
+ }
+ const extended=run(stream);
+ const point=(offset:number,volume:number)=>({at:start+offset,until:start+offset+30000,scope:'A',source:{expiry:x.expiry},
+   profile:{byStrike:new Map([[x.strike,{CE:{key:'579123',tick:.5,volume},PE:{key:'579195',tick:.5,volume}}]])}});
+ const begin=point(0,100),end=point(15000,220);
+ const context={scope:'A',symbol:'GOLD',segment:'MCX_COMM',strike:x.strike};
+ const matched=matchFlowReview(extended,context,[begin,end]);
+ assert.deepEqual(matched?.marks.map(m=>[m.at,m.side,m.delta]),[[start+13000,'CE',80],[start+13000,'PE',-80]]);
+ for(const diff of [{scope:'B'},{symbol:'SILVER'},{segment:'NSE_FNO'},{strike:124000}])
+   assert.equal(matchFlowReview(extended,{...context,...diff},[begin,end]),undefined);
+ for(const points of [[begin],[{...begin,until:start+1000},end],[begin,point(15000,221)],[begin,point(14999,220)],
+   [begin,{...end,source:{expiry:'2027-01-15'}}],[begin,{...end,source:undefined}]])
+   assert.equal(matchFlowReview(extended,context,points),undefined);
+ assert.equal(matchFlowReview({...extended,ce:{...extended.ce,key:'MCX_COMM:1'}},context,[begin,end]),undefined);
+ const quiet=structuredClone(x);
+ for(const leg of [quiet.ce,quiet.pe])leg.samples.forEach((s,i)=>{s.volume=100+i*100-(i===13?70:0);});
+ assert.equal(run(quiet).ce.volumeBurst,null);
+ assert.equal(extended.ce.windows.length,3);
+ assert.equal(extended.ce.windows[0].at,start+13000);
+ assert.equal(extended.ce.windows[0].burst.delta,80);
+ assert.equal(extended.ce.windows[0].volumeBurst.delta,100);
+ assert.equal(extended.ce.windows[2].burst,null);
+ assert.equal(extended.ce.windows[2].unknown,22);
+ assert.equal(extended.pe.windows[2].cvd,-98);
+ assert.throws(()=>run({...stream,ce:x.ce}));
+ const stale=structuredClone(x);
+ stale.ce.samples[13].time=stale.ce.samples[12].time;
+ assert.equal(run(stale).ce.unknown,100);
+ const a=run(x);
+ assert.equal(a.ce.recent.length,8);
+ assert.deepEqual(a.ce.recent.at(-1),{at:start+13000,price:113,qty:80,side:'buy'});
+ assert.deepEqual(a.pe.recent.at(-1),{at:start+13000,price:87,qty:80,side:'sell'});
+ assert.equal(a.kind,'estimated-flow');assert.equal(a.verified,false);assert.equal(a.ce.captured,118);
+ assert.equal(a.ce.buy,98);assert.equal(a.ce.unknown,20);assert.equal(a.pe.delta,-98);
+ assert.equal(a.ce.volumeBurst.delta,100);assert.equal(a.pe.burst.delta,-80);
+ assert.throws(()=>optionFlowAudit(x));
+ for(const change of [{pe:x.ce},{pe:{...x.pe,key:x.ce.key}},{unit:'lots'},{through:x.start}])assert.throws(()=>run({...x,...change}));
+ const y=structuredClone(x);y.ce.samples[2].volume=99;
+ const c=run(y);assert.equal(c.ce.captured,118);assert.equal(c.ce.correction,2);assert.equal(c.ce.burst,null);assert.deepEqual(c.ce.recent,[]);
+ const z=structuredClone(x);z.pe.samples[12].bid=z.pe.samples[12].ask;assert.throws(()=>run(z));
+ const q=structuredClone(x);q.ce.samples[13].time-=5000;assert.equal(run(q).ce.unknown,100);
+ const r=structuredClone(x);r.ce.samples.splice(5,1);assert.throws(()=>run(r));
+ const u=structuredClone(x);u.ce.samples[13].price=u.ce.samples[12].price;assert.equal(run(u).ce.unknown,100);
+});
+
+test('premium ladder keeps the best five per side, cumulative quantities and no invented liquidity',async()=>{
+ const {premiumLadder}=await import('../src/app/gex-cockpit-model.ts');
+ const bids:[number,number][]=[[10,2],[9,5]],asks:[number,number][]=[[11,3],[12,4],[13,6],[14,7],[15,8],[16,9]];
+ const panel=premiumLadder({bids,asks});
+ assert.deepEqual(panel.bids,[[10,2,2],[9,5,7]]);
+ assert.deepEqual(panel.asks.at(-1),[15,8,28]);
+ assert.equal(panel.reading?.micro,10.4);
+ assert.equal(panel.reading?.ask.touch,11);
+ assert.equal(premiumLadder({bids,asks:[]}).reading,undefined);
+ assert.equal(premiumLadder({bids:[],asks:[]}).bids.length,0);
+ assert.throws(()=>premiumLadder({bids,asks:[[9,1]]}));
 });

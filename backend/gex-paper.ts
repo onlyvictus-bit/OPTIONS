@@ -306,13 +306,17 @@ export interface PaperExecutionAssessment { status:'OBSERVED_QUOTE'|'BLOCKED'; r
  */
 export function assessObservedPaperExit(option:PaperOption,lots:number,quote:PaperObservedQuote,at:string,maxQuoteAgeNs:string):PaperExecutionAssessment {
   try {
-    if(option.key!==quote.key||!Number.isSafeInteger(lots)||lots<1)return {status:'BLOCKED',reason:'contract or lot mismatch',exitPremium:null,units:null};
+    if(!option.key||option.key!==quote.key||!Number.isSafeInteger(option.lot)||option.lot<=0||!Number.isSafeInteger(lots)||lots<1)return {status:'BLOCKED',reason:'contract or lot mismatch',exitPremium:null,units:null};
     const units=option.lot*lots;if(!Number.isSafeInteger(units))return {status:'BLOCKED',reason:'unsafe quantity',exitPremium:null,units:null};
     const age=ns(at,'exit time')-ns(quote.observed,'exit quote time');
     if(age<0n||age>ns(maxQuoteAgeNs,'quote age'))return {status:'BLOCKED',reason:'stale or future exit quote',exitPremium:null,units:null};
+    if(ns(at,'exit time')>=ns(option.settlement,'settlement'))return {status:'BLOCKED',reason:'expired exit contract',exitPremium:null,units:null};
     if(!validPrice(quote.bid))return {status:'BLOCKED',reason:'missing exit bid',exitPremium:null,units:null};
     if(!Number.isFinite(option.tick)||option.tick<=0||Math.abs(quote.bid/option.tick-Math.round(quote.bid/option.tick))>1e-7)
       return {status:'BLOCKED',reason:'off-tick exit bid',exitPremium:null,units:null};
+    if(quote.ask!==null&&(!validPrice(quote.ask)||quote.ask<=quote.bid||
+       Math.abs(quote.ask/option.tick-Math.round(quote.ask/option.tick))>1e-7))
+      return {status:'BLOCKED',reason:'invalid exit spread or ask tick',exitPremium:null,units:null};
     if(quote.availableUnits!==undefined&&(!Number.isSafeInteger(quote.availableUnits)||quote.availableUnits<units))return {status:'BLOCKED',reason:'insufficient displayed exit depth',exitPremium:null,units:null};
     return {status:'OBSERVED_QUOTE',reason:'displayed bid only, not a confirmed fill',exitPremium:quote.bid,units};
   }catch(error){return {status:'BLOCKED',reason:error instanceof Error?error.message:'invalid observed quote',exitPremium:null,units:null};}

@@ -1,5 +1,11 @@
 # OPTIONS — finished work and remaining tasks
 
+## P0 offline recheck · 30 December 2026 IST · partial
+
+Base d8ee6e9 matched public main. Both static entries remained index-FNDTHvqo.js. Fresh index-CAzQ1His.js matched all 78 files of the isolated candidate. No runtime change. See the local P0-offline-evidence.zip in the 2026-12-30 continuation outputs.
+
+Verified in isolation are CRUDEOIL 7200 versus old 3250, separate strict and experimental GOLD Momentum, 95 focused tests, mock depth and 13 replay frames. Open items include static publication, exact historical relay error, genuine CE/PE depth, dated provider units, contract notes and fills, native evidence gates and replay launcher activation. No recorder or live market tests. The GOLD screenshot comparison is a design study.
+
 ## Read-only GOLD study update · 30 December 2026 IST
 
 Both local hosts served index-Co5o5iTY.js. Verified GOLD on all three One Chart tabs at three chain updates. The final experimental score was 43.04. The prior interval was blocked by incompatible quotes at 125,000. Validated interval differences, futures depth, option prices and 72 completed ORB rows. Still open are CE/PE book sizes, source clocks, independent confirmation of counter semantics and monetary conversion, non-unit lot support and sustained operation. See the plan for evidence.
@@ -309,3 +315,131 @@ Read-only snapshots from the user's existing ORB market bridge reached the origi
 - FAILED — The local expiries action returned HTTP 400 (Select an available MCX future) even though directory search matched the current ID. The bridge report does not establish an exchange or broker rejection. No substitution of another expiry or security.
 - PENDING — Matching chain, CE/PE, basis, live GEX and Greeks, classified trades, absorption, fees, slippage, live premium risk, entitlement, rollover and provider reconnect. Decisions remained BLOCKED. Long-run memory, event completeness and physical GPU qualification remain open.
 - Build and typecheck passed. 84 GEX tests passed in the full local rerun. Python ORB tests passed at 5/20/200 levels with invalid inputs, duplicate handling, clock and reset checks. No production readiness claim.
+
+## One Chart • 31 December 2026 • isolated India build index-Zj_7j5PH.js
+
+Local source only on d8ee6e9. 10 bounded offline checks verified, 7 partial, 2 blocked. Direct and embedded historical GOLD replay used 74 frames and 3 chain updates. 174 regression tests plus 44 separate core and news tests passed. Four strict TypeScript projects and isolated build passed. Live data, deployment, execution and production readiness remain unverified.
+Evidence in 2026-12-30/approved-continue-the-existing-options-gex/outputs/One-Chart-verification.html and One-Chart-offline-evidence.zip. The companion trace retains all 2,886 original IDs.
+Remaining work includes full-session replay alignment, complex crossing histories, executable depth and dated provider units, validated classifications, burst thresholds, calendar and independent cost evidence. Native flow, contract, risk and history gates stay closed. No classified CE/PE tape or qualified India burst. Observation review does not rewind the entire original application. The earlier served frontend is unchanged by this work.
+
+## One Chart local publication • 31 December 2026 at 17:22 IST
+
+The approved frontend index-Zj_7j5PH.js was published on 18108 and 63863. Each served 79/79 tested files byte-for-byte. The 63863 HTML wrapper was preserved. Prior entry index-FNDTHvqo.js remains available. Rollback on isolated copies restored all 315 and 222 original file hashes, retaining inert additional bundles. No live switchback or service restart. This supersedes the earlier publication status only.
+
+Chromium loaded both pages with market traffic intercepted. Historical GOLD replay delivered 74 frames and three chain updates. Captured SILVER matched. CRUDEOIL correctly withheld exposure and selected the 7,200 quote pair. Tests covered seven main chart and ten analytics selections, four synthetic cash/index cases and mismatched exchange rejection. 218 focused and 224 original chart tests passed. Live stock GEX is blocked here. The expected pinned cash publication route is absent in backend/orb20.py and a HEAD probe returned 404. No live broker verification, real order flow, monetary GEX, full-session proof or production certification. Existing evidence gates remain closed.
+Evidence in 2026-12-30/approved-continue-the-existing-options-gex/outputs/One-Chart-publication.md and One-Chart-publication-evidence.zip. Full pre-publication backup in One-Chart-before-publication.zip.
+
+## 31 December 2026 • India source candidate index-BAKUDx9R.js
+
+Verified offline — 445 Node tests, four TypeScript configurations, Python host checks, 48 stock publication reads, 375 synthetic minutes per stock venue and 1,790 GOLD scenario evaluations. The isolated relay handler processed a mock five-level batch and preserved a two-level side. The browser blocked stale stock data. Accelerated clock tests exercised 54 gaps and 29 duplicate rejections. Two-day sample ratios and signed flow checks demonstrate validation behavior only.
+
+Remaining — real publisher configuration, authorized chart-host activation, genuine matched futures and option depth, exact prior refusal, matched provider and exchange quantity records, complete trade-side data, calibrated bursts, live switching and sustained telemetry. No new deployment or approval for live access. Keep trading and unsupported paper gates closed.
+
+Evidence and SHA-256 recovery files in 2026-12-30/approved-continue-the-existing-options-gex/outputs/India-data-evidence.zip. See India-data-verification.md beside the ZIP. These are local source changes only. The previous localhost publication is unchanged.
+
+## India activation • 31 December 2026 IST
+
+The user approved the 18108-only restart, publication to both charts and read-only verification. Both hosts served 79/79 files of index-BmlbMBOM.js. The original 63863 process and wrapper were retained. The new 18108 chart launcher preserves passive snapshot worker rotation. Both source versions restored the selected 1,500 bars and one chart depth archive in rehearsal. The current handover also saved 1,200 prior books as history, with a new epoch for live observations. One inactive candle cache was not exportable. The host now reports one history key instead of two. No original recorder operations, relay changes, subscription changes, broker account access, installation, orders, commit or push.
+
+806 tests passed plus four TypeScript configurations, the Python host checks and isolated browser checks. Live GOLD front expiry showed 14 distinct observations compared with independent Black-76 pricing within 0.011 in displayed units. All seven main intervals retained matching data. Later-expiry ambiguity blocked the scenario until expiry selection returned to a fitted chain. Two 503 chain failures and an actual feed interruption were observed. The chart blocked stale values and later recovered. Browser socket reconnection was exercised separately. Full-session reliability and a leak-free verdict remain unverified.
+
+The 18108 stock route is active but returns 503 without a configured genuine publisher. The MCX GOLD 123500 pair returned 501 because the active relay declined the commodity-depth request schema. Its older generic quote path cannot supply option ladders. Do not infer the original 502 cause. OI remains in reported units and 11 eligible volume changes do not prove trade initiation. Estimated flow is a local record audit only. No guidance gate was relaxed.
+
+See 2026-12-30/approved-continue-the-existing-options-gex/outputs/India-live-verification.md, India-live-evidence.zip and India-activation-backup.zip.
+
+## P0.1–P0.13 • candidate Dd1As7qG, local only
+
+811 affected tests, four TypeScript configurations and Python host checks passed. Replayed direct and embedded GOLD, SILVER and CRUDEOIL, simulated stocks and indices. Session archive, range markers, pressure trail, alert suppression and quantity/exit guards are in the candidate. The independent depth-batch audit is file only. Previous served entry remains BmlbMBOM on both hosts. No host replacement or Git updates.
+
+Open items include the genuine stock publisher and independent policy pin, matched option ladders and clocks, final OI and depth evidence, classified executions, Indian burst calibration, dated costs and observed fills. Four native decision gates remain closed. Verify real session coverage, pixels, uptime, heap growth and reconnect before operational acceptance. Full results and isolated rollback proof are in the P0 evidence package.
+
+
+### One Chart session and flow review · 31 December 2026 IST · index-mgDgV0M0.js
+
+Offline only. Restored retrospective heat and regimes, gated crossing chime, historical flow markers, strict slowdown handling, completed-minute range and classified futures record audit. 813 tests passed. 18108 and 63863 still serve index-BmlbMBOM.js. Cash status 503 and no authenticated independent option books or matched unit records. No live deployment, true aggressor claim or sustained stability claim. Keep flow, contract, risk and history gates shut. See One-Chart-session-report.md.
+
+
+### One Chart publication · 31 December 2026 IST · mgDgV0M0
+
+Published index-mgDgV0M0.js to both charts. Retained all previous non-HTML assets. Backup and isolated reversal verified for both. 79 HTTP files per host matched the approved build. Native direct and embedded Chromium, 14 tabs, 17 control round trips, drawing toolbar, history, scenarios and market fixtures passed. Data and sockets intercepted. Genuine publisher, depth, units, live flow, paper gates and full-session behavior remain outside this publication proof. See One-Chart-mgDgV0M0-report.md and One-Chart-mgDgV0M0-evidence.zip.
+
+
+### One Chart More menu and hints (CZRh2eON, isolated)
+
+The 63863 raw dashboard in src/app/gex-cockpit.ts uses the existing menu and tooltip system for import, reload, research mode and close. The original launcher can still find Relay copy. src/app/tip.ts preserves the next menu hint when pointer movement transfers focus. tests/app-tip.test.mts covers delayed and immediate hints and dismissal. The previous build lacked More. The first candidate lost the second hint. The fixed candidate passed 8 tooltip tests, 813 regression tests, TypeScript and Vite (large chunk warning). Intercepted Chromium verified all six hint texts, the four actions, one automatic research load, keyboard controls, 14 tabs and menu bounds at 1536, 1024 and 390 pixels wide. The browser test targets the dashboard navigation to distinguish it from the launcher. Saved GOLD and synthetic replay stayed separate. No deployment or live verification. Evidence and rollback copies in One-Chart-header-evidence.zip.
+
+### 63863 header published on 2026-12-31
+
+Activated index-CZRh2eON.js only on 63863. Verified backup of 260 files, rollback rehearsal, 79 served files and Chromium menu actions with intercepted market data. Native iframe navigation verified with 18108 unchanged. See work/header-published.log, work/header-rollout/served.json and outputs/One-Chart-header-63863-backup.zip in the 2026-12-30 project.
+
+
+### 63863 compact chart header CeWoUdWw
+
+Published on 63863 only. src/app/gex-cockpit.ts and src/app/gex-edge.css move full chart and restore into the header and Open 18108 into More. Browser check with intercepted market data verified hints, new tab URL, Escape, restore, single chart connection and 34 extra pixels at 807 by 686. All 14 tabs passed in isolation, 813 tests passed and TypeScript passed. Rollback restored all 272 prior files in rehearsal. Verified 79 served assets. See work/row-published.log, work/row-publish.log and outputs/One-Chart-row-63863-backup.zip in the 2026-12-30 workspace.
+
+
+### One Chart calendar verification | 2027-01-01 IST
+
+Offline chart session, MCX snapshot validation, history acceptance and rollover passed. SBIN advanced from sequence 131826 to 131837 on the existing chart host with zero history rows. Only a staged upstream patch addresses its separate fixed-year limit. Real provider history, MCX response and future exchange schedules remain unverified. No deployment or restart.
+
+
+### Chart-only activation results | 1 January 2027 IST
+
+Only 18108 restarted (39596 to 9572). The 63863 listener stayed on 17004. Both browser views showed live SBIN, and four sampled archive intervals matched saved prices. The provider returned no historical candles to the chart. MCX rejected a mismatched SBIN selection (409). Cash publisher 503 and dashboard health 404 remain open.
+
+
+### Premium and decision panels | candidate CYBcU9uz
+
+Premium and eight-check guide integrated offline. Matched synthetic microprice 135.4267 and spread 0.05. No continuous live option tape. No frontend publication or upstream changes. Staged history patch still passes 25 offline segment/year cases. Provider recovery remains unverified.
+
+### Panels published 2027-01-01 IST - One-Chart-panels-published.zip
+
+Published Premium tape and depth and Decision guide to 18108 and 63863 at 15:38 IST, 1 January 2027. Both served index-CYBcU9uz.js with 79/79 resources verified. Isolated rollback restored 79/79 on each copy. Chromium verified both panels and Replay return. SBIN was stale. Populated GOLD depth and estimated tape used isolated test inputs. No live execution or full-session claim. Genuine synchronized option depth and continuous classified tape remain unverified.
+
+### GOLD live check 2027-01-01 IST - GOLD-panel-check.zip
+
+Live GOLD depth and premium tape blocked on both hosts. The passive chart reported stale NSE SBIN in four checks, sequence 134659, during the MCX window. No GOLD request was sent through the shared relay. Unpublished candidate index-ZsmRAFxt.js identifies the missing tape source and displays validated per-leg quote trade times. Typecheck, 164 tests and two isolated browser paths passed.
+
+### Shared option delivery 2027-01-01 IST - One-Chart-shared-options.zip
+
+Unpublished India build index-Bys7eiA7.js. 165 focused tests, typecheck and isolated host checks passed. Direct and embedded GOLD fixture tests passed, including 12 live views and Replay isolation. Actual chart source at 16:39 IST remained stale SBIN sequence 134659. No live GOLD books or execution proof, deployment or service changes.
+
+
+### Local chart publication and isolated switching | 1 January 2027
+
+Published index-Bys7eiA7.js to 18108 and 63863. HTTP verification 79/79 per site, including the dashboard shell transform. Rollback rehearsed on isolated copies. Only 18108 restarted (9572 to 32784), 63863 stayed on 17004. Historical SBIN last sampled candle OHLC matched at four intervals. Both chart UIs handled six isolated selections. Live SBIN remained stale at sequence 134659 at 17:04:50 IST. No cash publisher, independent MCX handoff or genuine trade feed. No live switch. See One-Chart-sync-published.md and One-Chart-sync-evidence.zip.
+
+
+### CE and PE visibility verification | 1 January 2027
+
+Published India entry index-CY-MUcQx.js to 18108 and 63863 without restarting either host. Both sites matched all 79 HTTP assets. Rehearsed rollback on isolated copies, 79/79 per site. Premium opens by default at 1300px or wider, including when quotes are unavailable. The CE and PE shortcuts expose reported bid × ask depth counts and recent print counts or unavailable states. The chart selection identifies the instrument separately from the option contract. Verified both localhost UIs at 510, 830 and 1600px with stale SBIN and no live market requests. Tested 12 linked views and Replay separation. Captured GOLD and simulated books/prints passed isolated switching and withdrawal. TypeScript and 114 regression tests passed. Stale SBIN, missing publishers and live trade availability remain unresolved. See One-Chart-visible-evidence.zip.
+
+
+### Linked chart selection | 1 January 2027 | offline candidate
+Reused DatedRelay, ChartPublisher, OptionHub and native chart analytics. Explicit derivatives require matching contracts and paired options. The independent writer supports catalog pins and validated MCX batches. The selected premium or future stays on its own axis. No signal or paper gate was enabled by this link.
+Evidence in One-Chart-linked.zip. Build index-DoQBjPLI.js, typecheck, Python host suite and 117/117 focused Node tests passed. Eight synthetic NSE/BSE cases on each browser path, plus a captured GOLD chain with simulated depth and prints on both paths. Twelve linked tabs checked for the embedded GOLD case. The live host returned stale SBIN and cash HTTP 503 at 18:55 IST. This candidate was not deployed. Independent provider, valid contract policies, actual trade source and market-hours checks remain open.
+
+
+### One Chart after-hours publication 2027-01-01 · index-CAfhnxTG.js
+Published both local sites with verified backups and rollback rehearsals. The 18108 chart host alone changed from PID 32784 to 28900. The dashboard stayed on PID 17004. The connected selection remained SBIN. The chart reader was open but stale, sequence 134659. Real ORB selection, recorder, shared relay and subscriptions were unchanged.
+The Premium and Guide panels had no main chart container before a fresh book arrived. Their fallback position covered controls and was clipped by the toolbar. The revised CSS anchors them below it and permits overflow only in that case. Linked studies use a fallback panel if the heat pane is absent.
+79/79 HTTP files verified per site. Three widths, pointer targets, both premium buttons, eight blocked checks, all 12 linked views and replay separation verified with the deployed pages. TypeScript and 117 focused Node checks passed before the last CSS-only adjustment. Final build and browser checks passed. A large bundle warning remains.
+Offline review at http://127.0.0.1:18296/ uses captured and synthetic fixtures, test depth and prints, and fixed clocks. Its adapter replaces the two localhost origins only in its own responses. It is temporary and does not update the normal sites. Independent market-data inputs and full-session live acceptance remain open.
+
+
+### Independent Dhan handoff · 2027-01-01 offline integration
+The adapter reuses ORB transport, NSE options, MCX commodity_chain, linked_expiries, option rows, candle parser and Full decoder. BSE and IDX_I use the original transport with the pinned venue and security ID. scripts/gex-follow.mts drives DatedRelay from the passive chart identity. scripts/gex-session.mts now supports --prepare-linked and --publish-linked with --follow. ChartPublisher supplies current.gex and the MCX adapter supplies current.mcx to OptionHub. Stale selections revoke both.
+
+Offline verification covered 127 focused Node checks, eight provider tests, the Python host suite, typecheck, the India build and eight fixture selections. Both CE and PE controls worked. Exact execution coverage, live inputs and deployment remain open. See Independent-provider-verification.md and Independent-provider-evidence.zip.
+
+
+### Published India frontend · 2027-01-01 21:04 IST · index-B82z5I-a.js
+Both localhost charts now serve index-B82z5I-a.js. All 80 HTTP files matched per site, including the established 63863 HTML wrapper. Both 79-file backups passed isolated upgrade and rollback rehearsal. Older static assets remain available. Only 18108 restarted, from PID 28900 to 39428. The 63863 dashboard stayed on PID 17004. Both recovery launchers restored the saved state offline. After restart, the chart caches retained 300 RELIANCE and 1,200 SBIN frames.
+
+Chromium verified the direct and embedded chart, CE and PE controls, Premium and Guide, eight checks and three viewport widths. All twelve linked panels opened with stale data blocked. The replay view stayed separate. No JavaScript errors were observed. These checks do not verify market calculations during trading hours.
+
+The last check showed stale SBIN at sequence 134659, the passive reader open, independent options mode and the cash publisher unconfigured. No live Dhan connection was attempted. The five-socket limit is per user. Free capacity, a separate authorized session, a verified current policy catalog and MCX contract links remain prerequisites. The test catalog was excluded. No recorder, relay or subscription changes were made.
+
+## SBIN after-hours verification 2027-01-01
+
+backend/orb20.py and backend/test_orb20.py cover archive identity, closed minutes and chart-only persistence. backend/gex_provider.py and backend/test_gex_provider.py reuse the ORB history downloader. See SBIN-candle-check.md and SBIN-candle-check.zip. Both localhost charts restored 19 sampled minutes after 18108 restart and refresh. Full provider history, independent activation and live recovery remain pending.
