@@ -43,6 +43,59 @@ def decode(data):
 
 
 class ProviderTest(unittest.TestCase):
+    def test_cash_catalog_real_shape(self):
+        import phase1_master as master
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        csv = """EXCH_ID,SEGMENT,SECURITY_ID,INSTRUMENT,UNDERLYING_SECURITY_ID,UNDERLYING_SYMBOL,SYMBOL_NAME,LOT_SIZE,TICK_SIZE,SM_EXPIRY_DATE,STRIKE_PRICE,OPTION_TYPE,EXPIRY_FLAG,
+BSE,C,10,FUTCUR,2,OTHER,OTHER,1,1,2020-01-02,,,M,
+NSE,E,9,EQUITY,,ABC,A BANK,1,10,,,,,
+BSE,I,8,INDEX,8,ABC,ABC,1,0.01,0001-01-01,,,N,
+NSE,D,11,FUTSTK,9,ABC,A,25,10,2030-01-28,,,M,
+NSE,D,12,OPTSTK,9,ABC,AF,25,5,2030-01-28,100,CE,M,
+NSE,D,13,OPTSTK,9,ABC,AG,25,5,2030-01-28,100,PE,M,
+BSE,D,15,FUTIDX,55,ABC,B,20,5,2030-01-30,,,M,
+BSE,D,16,OPTIDX,55,ABC,BF,20,5,2030-01-03,100,CE,W,
+BSE,D,17,OPTIDX,55,ABC,BG,20,5,2030-01-03,100,PE,W,
+"""
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            raw=root/'input.csv'
+            raw.write_text(csv)
+            day='2030-01-02'
+            with self.assertRaisesRegex(ValueError,'Expired'):
+                master.archive_csv(root,day,raw)
+            data=master.archive_cash(root,day,raw,tick_unit='paise',index_tick_unit='INR')
+            stock=data['markets']['NSE_FNO:ABC']
+            index=data['markets']['BSE_FNO:ABC']
+            self.assertEqual((stock['spotKey'],stock['spotTick']),('NSE_EQ:9',.1))
+            self.assertEqual((index['spotKey'],index['spotTick']),('IDX_I:8',.01))
+            self.assertEqual(index['expiries']['2030-01-03'],dict(legs=2,flags=['W']))
+            self.assertEqual(index['futures'],{'2030-01-30':'15'})
+            self.assertEqual(master.load_master(root,day,data['master']).lookup('BSE_FNO','17')['side'],'PE')
+            pin=p.hashlib.sha256((root/day/'cash.json').read_bytes()).hexdigest()
+            def end(date):
+                return str(int(p.datetime.fromisoformat(date+'T15:30:00+05:30').timestamp())*p.NS)
+            inputs=dict(day=day,segment='BSE_FNO',underlying='ABC',futureEnd=end('2030-01-30'),
+                        settlement={'2030-01-03':end('2030-01-03')},oiUnit='units',unitSource='test')
+            result=master.cash_binding(root,inputs,pin)
+            self.assertEqual(result['expiryKinds'],{'2030-01-03':'weekly'})
+            self.assertEqual((result['spotKey'],result['futureId']),('IDX_I:8','15'))
+            for wrong in [dict(spotKey='IDX_I:55'),dict(futureId='11'),dict(spotTick=.1),
+                          dict(unitSource=''),dict(oiUnit='unknown'),
+                          dict(settlement={'2030-01-03':end('2030-01-04')})]:
+                with self.assertRaises(ValueError):
+                    master.cash_binding(root,dict(inputs,**wrong),pin)
+            with self.assertRaises(ValueError):
+                master.cash_binding(root,inputs,'0'*64)
+            raw.write_text(csv.replace('OPTSTK,9','OPTSTK,8'))
+            bad=master.archive_cash(root/'other',day,raw,tick_unit='paise',index_tick_unit='INR')
+            self.assertNotIn('NSE_FNO:ABC',bad['markets'])
+            self.assertIn('NSE_FNO:ABC',bad['excluded'])
+            raw.write_text(csv.replace('100,PE,W','101,PE,W'))
+            gap=master.archive_cash(root/'gap',day,raw,tick_unit='paise',index_tick_unit='INR')
+            self.assertNotIn('BSE_FNO:ABC',gap['markets'])
+
     def test_history_uses_orb(self):
         if not ORB:self.skipTest("supply --orb-app")
         now=p.datetime.now(p.IST)

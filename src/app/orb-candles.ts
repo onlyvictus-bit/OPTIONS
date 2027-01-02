@@ -23,11 +23,22 @@ export function showCandles(live:boolean){
  const min=button(t('Minimize candles'),'\u2212',()=>resize('min'));
  const restore=button(t('Restore candles'),'\u2750',()=>resize('normal'));
  const max=button(t('Maximize candles'),'\u25a1',()=>resize('max'));
+ if(live){
+   head.className='one-head';
+   label.className='one-caption';select.title='Secondary candle interval';
+   restore.remove();max.remove();
+   min.onclick=()=>resize(mode==='min'?'normal':mode==='normal'?'max':'min');
+   const more=button('Chart sources, recordings and reader settings','⋮ More',()=>{menu.style.setProperty('--menu-top',Math.min(innerHeight*.45,more.getBoundingClientRect().bottom+4)+'px');menu.togglePopover();});
+   const menu=document.createElement('div');menu.id='one-more';menu.popover='auto';
+   document.body.append(menu);more.setAttribute('aria-controls',menu.id);
+   menu.ontoggle=()=>{more.ariaExpanded=String(menu.matches(':popover-open'));};
+   more.className='one-more-button';
+ }
  function resize(next:string){
    mode=next;hover=-1;wrap.dataset.size=mode;
-   app.style.setProperty('height',mode==='min'?'calc(100dvh - 106px - var(--map-gex-height, 0px))':'calc(100dvh - 264px - var(--map-gex-height, 0px))','important');
+   app.style.setProperty('height','calc(100dvh - '+(mode==='min'?106:264)+'px - var(--map-gex-height, 0px) - var(--one-extra,0px))','important');
    app.style.visibility=mode==='max'?'hidden':'';app.inert=mode==='max';
-   wrap.style.position=mode==='max'?'fixed':'';wrap.style.inset=mode==='max'?'76px 0 0':'';wrap.style.zIndex=mode==='max'?'1000':'';
+   wrap.style.position=mode==='max'?'fixed':'';wrap.style.inset=mode==='max'?(live?'0':'76px 0 0'):'';wrap.style.zIndex=mode==='max'?'1000':'';
    draw();window.dispatchEvent(new Event('resize'));
  }
  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&mode==='max')resize('normal');});
@@ -41,9 +52,12 @@ export function showCandles(live:boolean){
  // A fresh ladder can arrive before the first trade. Keep the native
  // analytics and order book visible in that state, including after a reload.
  const full=mode==='max'||(mode==='normal'&&live&&!last&&!walls.length);
- min.hidden=mode==='min';max.hidden=mode==='max';restore.hidden=mode==='normal';
+ if(live){
+   min.title=mode==='min'?'Restore candles':mode==='normal'?'Maximize candles':'Minimize candles';
+   min.ariaLabel=min.title;min.textContent=mode==='min'?'◩':mode==='normal'?'⛶':'−';
+ }else min.hidden=mode==='min';max.hidden=mode==='max';restore.hidden=mode==='normal';
  canvas.style.display=mode==='min'?'none':'block';
- wrap.style.height=mode==='min'?'30px':full?remainingHeight(76):'188px';
+ wrap.style.height=mode==='min'?'30px':full?remainingHeight(live?0:76):'188px';
  reset.hidden=!offset;
  const w=Math.max(120,wrap.clientWidth-24),height=full?Math.max(154,wrap.clientHeight-38):154;
  canvas.width=w;canvas.height=height;

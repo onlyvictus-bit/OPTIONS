@@ -40,6 +40,27 @@ function fixture():Chain {
   }
   return c;
 }
+test('exactly offset CE and PE books keep gross gamma without numerical zero crossings',()=>{
+ const c=fixture();
+ c.settlement[c.day]=String(BigInt(c.asOf)+5n*86400n*1000000000n);
+ const expiry=new Date(Number(BigInt(c.settlement[c.day])/1000000n)).toISOString().slice(0,10);
+ c.settlement={[expiry]:c.settlement[c.day]};
+ const seed=c.contracts[0],quote=c.quotes[0];
+ c.contracts=[];c.quotes=[];
+ for(const right of ['CE','PE'] as const)for(let i=0;i<24;i++){
+   const id=String(101+c.contracts.length),key=c.segment+':'+id;
+   c.contracts.push({instrument:{...seed.instrument,key,native_id:id},
+     extension:{...seed.extension,key,expiry,strike:String(24400+i*50),right}});
+   c.quotes.push({...quote,key,iv:.22});
+ }
+ const result=calculateGex(c);
+ assert.ok(result.gross>0);
+ assert.equal(result.net,0);
+ assert.deepEqual(result.flips,[]);
+ c.quotes[9].oi='1001';
+ const changed=calculateGex(c);
+ assert.ok(changed.net>0);
+});
 test('near-expiry pair hidden inside one coarse interval',()=>{
   const r=calculateGex(fixture());
   assert.equal(r.flips.length,2);

@@ -443,3 +443,20 @@ The last check showed stale SBIN at sequence 134659, the passive reader open, in
 ## SBIN after-hours verification 2027-01-01
 
 backend/orb20.py and backend/test_orb20.py cover archive identity, closed minutes and chart-only persistence. backend/gex_provider.py and backend/test_gex_provider.py reuse the ORB history downloader. See SBIN-candle-check.md and SBIN-candle-check.zip. Both localhost charts restored 19 sampled minutes after 18108 restart and refresh. Full provider history, independent activation and live recovery remain pending.
+
+## White One Chart publication 2027-01-01 | index-D9cxIdi0.js
+
+Both localhost sites served 80/80 files and passed playback and row checks on recorded SBIN. The bookmark jump regression was corrected. Synthetic volume equal to OI produced net -40.39 and gross 105475.65. Research summary only. Genuine chain, tape, live reconnect, monthly and multi-expiry acceptance remain open. See White-One-Chart-checks.zip.
+
+## One Chart toolbar | 2027-01-02 IST | index-fI7uPKME.js
+
+The published One Chart and offline replay switched both ways. Both servers matched 80/80 assets. Study rendering verified with isolated inputs. The actual after-hours book was inactive. Market-hours validation remains open.
+
+
+## Expiry board | 2027-01-02 IST | index-DzCgArvM.js
+
+Both sites served 80/80 matching files. Check source, Minimize and replay return worked in browser checks. Recorded GOLD replay covered 74 frames and 3 responses with keyboard and mouse switching at 123000. Withheld quotes blocked only the affected expiry. SBIN remained stale with an unconfigured cash publisher. The board cannot confirm manipulation, fills or live setups. Real market-hours evidence, provider units, classified flow, executable depth, costed risk and historical validation remain open.
+
+## Cash catalog and publisher | 2027-01-02
+
+453 catalog bindings, 21 withheld. Isolated current.gex handoff passed NSE/BSE SBIN, NIFTY and SENSEX. Live cash publisher remains unconfigured. No authorized isolated provider, verified OI policy or fresh market-hours selection was available. The shared calculation update is staged only. See Cash-publisher-checks.zip.

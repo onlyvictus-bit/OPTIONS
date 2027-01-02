@@ -50,10 +50,10 @@
 .one-details{display:none}
 @media(max-height:830px){
  .one-details{display:block}
- body.one-active:not(.one-detail){--one-save:94px}
- body.one-active:not(.one-detail) #india-nav{height:34px!important;scrollbar-width:thin}
- body.one-active:not(.one-detail) #map-exposure{height:92px!important}
- body.one-active:not(.one-detail) #map-exposure>div:nth-child(2),body.one-active:not(.one-detail) .one-info{display:none!important}
+ body.one-active{--one-save:23px}
+
+
+ body.one-active .one-info{display:none!important}
  body.one-active:not(.one-detail) .one-summary{height:29px}
  .one-guide .one-levels>div{line-height:14px}
  .one-guide small{font-size:10.5px}
@@ -149,3 +149,76 @@ main[data-theme=dark] .one-ladder[data-side]{color-scheme:dark}
 }
 #map-exposure > .one-premium{left:0;right:auto}
 #map-exposure > .one-guide{right:0;left:auto}
+
+/* Native India controls. Only the selected chart's own observations enter these rows. */
+.one-top,.one-top *,#one-more{box-sizing:border-box}
+.one-top{font:600 12px/1.3 system-ui;font-variant-numeric:tabular-nums}
+.one-top[hidden],.one-folded,#map-exposure .one-folded{display:none!important}
+.one-play,.one-cards,.one-scroll,#one-controls{display:flex;align-items:center;white-space:nowrap}
+.one-play,.one-scroll,.one-cards{overflow-x:auto;scrollbar-width:thin}
+.one-play{gap:7px;padding:4px 10px;background:#081c2d;color:#d9eafa;border-bottom:1px solid #305069}
+.one-play>*{flex:none}
+.one-play strong{color:#7fe3f6;padding-right:5px}
+.one-play input{flex:1 0 95px;accent-color:#14c6e5;min-width:95px}
+.one-play button,.one-play select,#one-more>*{font:inherit;padding:3px 8px;border:1px solid #3c5a70;border-radius:4px;color:#e3f3ff;background:#122d41;cursor:pointer;min-height:24px}
+.one-play select[multiple]{height:42px}
+.one-play button[aria-pressed=true]{color:#05202e;background:#53deed;border-color:#53deed}
+.one-play button:hover:not(:disabled),#one-more>*:hover{border-color:#47d9ff}
+.one-play :disabled{opacity:.63;cursor:default}
+.one-cards{background:var(--panel,#fff);color:var(--text,#142c40);border-bottom:1px solid #99b4c755}
+.one-cards>div{flex:1 0 155px;padding:5px 13px;display:grid;gap:1px;border-right:1px solid #95adbf66}
+.one-cards b,.one-cards span{overflow:hidden;text-overflow:ellipsis}
+.one-cards small{text-transform:uppercase;font-size:10px;letter-spacing:.045em}
+.one-cards b{font-size:16px;line-height:1.15}
+.one-cards span{font-size:11px;font-weight:500;opacity:.85}
+.one-cards>div:first-child b{color:#b17315}
+.one-cards>div:last-child b{color:#078b9d}
+#india-nav.one-status{height:44px!important;line-height:19px!important;scrollbar-width:thin}
+.one-status>div{overflow-x:auto;scrollbar-width:none}
+#one-more{position:fixed;inset:var(--menu-top,100px) 8px auto auto;margin:0;max-height:70vh;overflow:auto;padding:7px;background:#081e2f;color:white;border:1px solid #395972;border-radius:6px;box-shadow:0 6px 24px #00131e55;font:600 12px system-ui}
+#one-more>*:not([hidden]){display:block;margin:3px 0!important;width:100%;max-width:min(290px,85vw);text-align:left;text-decoration:none}
+#orb-evidence{cursor:pointer}
+#orb-evidence div{white-space:pre-line;line-height:1.5}
+.one-scroll,#one-controls{gap:5px}
+.one-scroll{min-width:0;scrollbar-width:none}
+.one-scroll>*,#one-controls>*{flex:none}
+.one-head>.one-more-button{flex:none}
+#orb-candles .one-head button{font:600 12px/19px system-ui;padding:1px 7px}
+#one-controls input{accent-color:#329dff}
+body.one-active #map-exposure{height:calc(119px - var(--one-save,0px) + var(--one-adjust,0px))!important}
+body:has(.one-cards:not(.one-folded)) .one-old-net{display:none}
+@media(max-height:830px){
+ .one-cards>div{padding:3px 10px}.one-cards b{font-size:14px}.one-play{padding-block:2px}
+ #india-nav.one-status{height:26px!important;line-height:21px!important}
+ #india-nav.one-status #dhan-metrics{display:none}
+}
+@media(max-width:1050px){
+ .one-head .one-caption{display:none}.one-scroll{flex:1}.one-cards>div{min-width:140px}
+}
+
+.one-moments[popover]:not(:popover-open){display:none}
+.one-moments[popover]{position:fixed;inset:40px 10px auto auto;max-width:90vw;margin:0;height:auto;max-height:55vh;padding:7px;background:var(--panel,#fff);color:var(--text,#193350);border:1px solid #628297;border-radius:5px;box-shadow:0 5px 17px #0003}
+.one-moments[popover]>div{display:grid}
+.one-moments[popover] button{padding:4px 8px;text-align:left}
+.one-hint{position:fixed;z-index:2147483647;pointer-events:none;max-width:min(300px,90vw);padding:5px 9px;background:#071c2d;color:white;border:1px solid #43627c;border-radius:4px;box-shadow:0 2px 6px #0002;font:12px/1.35 system-ui}
+.one-play span:first-of-type{margin-left:auto}
+.one-play input:not([hidden])+span{margin-left:0}
+.one-play [hidden]{display:none}
+body.one-active:has(.one-play:not(.one-folded)) #one-controls #one-depth-seek+button{display:none}
+.one-head button:not([hidden]){white-space:nowrap}
+@media(max-width:1050px){.one-play{gap:4px}.one-play button,.one-play select{padding:2px 5px}}
+#native-study .board-id{font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;padding:8px 0}
+#native-study .board-state{display:block;border-inline-start:3px solid #cb780b;background:#ffedc7;color:#643904;font:700 13px/1.4 system-ui;padding:7px 9px}
+#native-study .board-note{font-size:11px;opacity:.9;margin-left:4px}
+#native-study .board-missing{border-inline-start:2px solid #d68d31;padding-left:7px;margin:4px 0}
+#native-study .board-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:7px 0;border:1px solid #7994a755;border-radius:5px;overflow:hidden}
+#native-study .board-facts>div{padding:4px 7px;min-width:0;overflow-wrap:anywhere}
+#native-study .board-facts>div:nth-child(4n+1),#native-study .board-facts>div:nth-child(4n+2){background:#308ab215}
+#native-study .board-facts dt{font-size:11px}
+#native-study .board-facts dd{margin:0;font-variant-numeric:tabular-nums;font-weight:650}
+#native-study .board-scroll{overflow:auto;max-width:100%}
+#native-study .board-scroll tr[aria-current]{background:#00a6b324;font-weight:700}
+#native-study .board-scroll :is(th,td):first-child{text-align:left}
+#native-study details:has(.board-missing),#native-study details:has(>summary){border-block:1px solid #7994a755;margin:6px 0}
+#native-study details>summary{padding:5px 0;cursor:pointer;font-weight:650}
+body:has(.pane.heat[data-map-theme=dark]) #native-study .board-state{background:#44301e;color:#ffd291}

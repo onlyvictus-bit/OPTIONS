@@ -20,6 +20,83 @@ type Range=ReturnType<typeof sampledRange>;
 type Mode=typeof modes[number];
 const lifetime=60000;
 const fmt=(n:number|null|undefined)=>n==null||!Number.isFinite(n)?'—':n.toLocaleString('en-US',{maximumFractionDigits:2});
+type BoardSelection=Pick<Book,'symbol'|'exchange_segment'|'security_id'|'expiry'|'side'|'strike'>;
+const boardLabel=(i:BoardSelection)=>[i.symbol,i.exchange_segment+':'+i.security_id,i.expiry,i.strike?fmt(i.strike):'',i.side].filter(Boolean).join(' · ');
+
+// Host diagnostics have no contract ID. They can explain a block, never establish a match.
+export function expiryWait(message:string,i?:BoardSelection,source?:unknown){
+ const s=source&&typeof source==='object'&&i&&'selected' in source&&source.selected===i.symbol&&
+   'segment' in source&&source.segment===i.exchange_segment?source:undefined;
+ const stale=s&&'fresh' in s&&s.fresh===false;
+ const missing=s&&i&&['NSE_EQ','BSE_EQ','NSE_FNO','BSE_FNO','IDX_I'].includes(i.exchange_segment)&&
+   'cash_publisher' in s&&s.cash_publisher==='unconfigured';
+ const replay=/replay/i.test(message);
+ const book=replay?'Replay · live checks paused':stale?'Stale or unavailable · no fresh book':/Stale book|Stale ORB receipt/i.test(message)?'No current market snapshot':'Awaiting a synchronized quote';
+ const chain=missing?'Cash option publisher not configured':'No usable matched chain';
+ const next=replay?'Return to the current chart to check fresh data.':missing?
+   'Connect the cash option publisher and wait for fresh matching quotes. Reloading alone cannot provide a chain.':
+   /select a listed date/i.test(message)?'Choose a listed expiry. The board will never switch dates for you.':
+   /coverage|fit|no oi|pairs/i.test(message)?'Wait for reliable CE and PE quotes, open interest and a valid fit. Low coverage can distort the levels.':
+   'Wait for a fresh bid and ask for this instrument, timed at or after the matching option chain.';
+ return {label:i?boardLabel(i):'Waiting for the chart selection',book,chain,next};
+}
+
+export function expiryWatch(state:string,trap:boolean,outside:boolean,room:boolean){
+ if(state==='Gap'||state==='Late')return 'Wait for consecutive, on-time closes. A gap makes this break unreliable.';
+ if(trap)return 'Failed or rejected break. Wait for a new close outside the range and a retest. This does not establish manipulation.';
+ if(!outside)return 'Price is back inside or no longer confirms the close. Wait for another completed break.';
+ if(!room)return 'Room to the wall is below 2R or unknown. Check both the close and latest price against the range midpoint.';
+ return 'Check classified futures flow and executable depth. A return inside the range invalidates this break.';
+}
+
+function boardLine(host:HTMLElement,tag:string,value:string,kind=''){
+ const node=document.createElement(tag);node.className=kind;node.textContent=value;host.append(node);return node;
+}
+function boardFacts(host:HTMLElement,items:[string,string][]){
+ const grid=boardLine(host,'dl','','board-facts');
+ for(const [term,value] of items){
+   const cell=boardLine(grid,'div','');
+   boardLine(cell,'dt',term);boardLine(cell,'dd',value);
+ }
+}
+function waitingBoard(host:HTMLElement,message:string,i?:BoardSelection,partial?:{data:Snapshot;row:Series}){
+ const box=document.createElement('div');host.replaceChildren(box);
+ function draw(source?:unknown,stamp=''){
+   const w=expiryWait(message,i,source);
+   box.replaceChildren();
+   boardLine(box,'div',w.label,'board-id');
+   boardLine(box,'strong','WAIT · Paper guidance blocked','board-state');
+   boardLine(box,'h3','What needs to change');
+   boardLine(box,'p',w.next);
+   boardFacts(box,[['Market book',partial?'Matched · check option coverage':w.book],['Option chain',partial?'Selected expiry unqualified':w.chain]]);
+   boardLine(box,'p','Chart status · '+message,'board-note');
+   if(partial){
+     boardLine(box,'h3','Selected expiry '+partial.row.expiry+' · insufficient evidence');
+     boardLine(box,'p','Only eligible series show levels. Use the chart expiry selector to inspect a different date.');
+     expiryComparison(box,partial.data,partial.row);
+   }
+   boardLine(box,'h3','Before comparing expiries');
+   boardLine(box,'p','1. Match the symbol, contract and fresh bid / ask. Recorded depth is historical only.');
+   boardLine(box,'p','2. Check the expiry, strike and both CE / PE quotes. Missing levels stay blank.');
+   boardLine(box,'p','3. Confirm a completed opening-range break, room to the wall, flow, depth and costed risk.');
+   if(partial||replaying()||location.port!=='18108'||!i)return;
+   const refresh=boardLine(box,'button','Check source') as HTMLButtonElement;
+   refresh.type='button';refresh.title='Read chart host status only. No subscription changes.';
+   const note=boardLine(box,'span',stamp,'board-note');
+   refresh.onclick=async()=>{
+     refresh.disabled=true;note.textContent=' Checking…';
+     try{
+       const response=await fetch('/source',{cache:'no-store',mode:'same-origin',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4000)});
+       if(!response.ok)throw Error();
+       const state:unknown=await response.json();
+       if(!refresh.isConnected||replaying())return;
+       draw(state,' Host checked '+ist(Date.now())+' IST');
+     }catch{note.textContent=' Host status unavailable';refresh.disabled=false;}
+   };
+   if(!stamp)refresh.click();
+ }
+ draw();
+}
 
 const cashBook=(b:Book)=>!b.side&&!b.expiry&&['NSE_EQ','BSE_EQ','IDX_I'].includes(b.exchange_segment);
 const rightOf=(b:Book)=>b.side==='CALL'||b.side==='CE'?'CE':b.side==='PUT'||b.side==='PE'?'PE':undefined;
@@ -96,6 +173,7 @@ export async function cashExposure(raw:string,pin:string,b:Book):Promise<Snapsho
      levels:{...base,curve},at,received:at,time,pain:base.expiries[0].maxPain,parity:null,fitIssue:null,header:l.spot,paired:false,
      fitPairs:base.strikes.length,validTo,sessionClose:Number(BigInt(m.sessionClose)/1000000n)};
  });
+ for(const row of series)reportAt.set(row,last);
  if(b.side&&!selectedLeg(b,series))throw Error('Unlinked selected option');
  const snapshot={symbol:l.underlying,unit:'underlying units',rate,at,source:cashSource(b),factor:1,age:0,series};
  const prior=reports.at(-2),group=m.depthGroup;
@@ -569,7 +647,14 @@ function chartScores(snapshot:Snapshot,at:number){
    const results=intervals.get(snapshot);
    return snapshot.series.map((row,i)=>({expiry:row.expiry,score:results?.[i]?.score??null}));
  }
- const frame=(r:CashReport,clock:bigint)=>{
+ const frame=scoreFrame;
+ const {report,prior}=input;
+ const frames=[frame(report,BigInt(at)*1000000n)];
+ if(prior&&prior.metrics.sequence?.domain===report.metrics.sequence?.domain&&
+    BigInt(prior.metrics.validUntil)>=BigInt(report.asOf))frames.unshift(frame(prior,BigInt(prior.asOf)));
+ return expiryScores(frames);
+}
+function scoreFrame(r:CashReport,clock:bigint){
    const m=r.metrics,p=m.volumePolicy;
    const ok=p&&['session-cumulative','incremental'].includes(p.kind)&&['contracts','lots','underlying'].includes(p.unit)&&
      !!p.source?.trim()&&m.volumeMode&&m.volumeDeadline&&BigInt(m.volumeDeadline)>=clock&&
@@ -578,12 +663,24 @@ function chartScores(snapshot:Snapshot,at:number){
        return stamp&&BigInt(stamp)>=BigInt(m.sessionOpen)&&BigInt(stamp)<=BigInt(r.asOf)&&clock-BigInt(stamp)<=BigInt(m.maxQuoteAgeNs);
      });
    return {spot:r.levels.spot,options:m.options,volume:ok?m.volumeMode:null};
- };
- const {report,prior}=input;
- const frames=[frame(report,BigInt(at)*1000000n)];
- if(prior&&prior.metrics.sequence?.domain===report.metrics.sequence?.domain&&
-    BigInt(prior.metrics.validUntil)>=BigInt(report.asOf))frames.unshift(frame(prior,BigInt(prior.asOf)));
- return expiryScores(frames);
+}
+const reportAt=new WeakMap<Series,CashReport>();
+const usableVolume=new WeakMap<CashReport,bigint>();
+export function summaryInput(row:Series,at:number){
+ const report=reportAt.get(row);
+ if(!report)return;
+ const m=report.metrics;
+ let limit=usableVolume.get(report);
+ if(limit===undefined){
+   limit=scoreFrame(report,BigInt(report.asOf)).volume?BigInt(m.volumeDeadline!):0n;
+   if(limit)for(const o of m.options){
+     const end=BigInt(m.volumeTimes![o.key]!)+BigInt(m.maxQuoteAgeNs);
+     if(end<limit)limit=end;
+   }
+   usableVolume.set(report,limit);
+ }
+ return {future:m.future,basis:m.basis,kinds:m.expiryKinds,levels:report.levels,options:m.options,
+   volume:limit>=BigInt(Math.floor(at))*1000000n?m.volumeMode:null};
 }
 function chartStudy(host:HTMLElement,name:string,b:Book,range:Range,book:DepthBook|undefined,
   snapshot:Snapshot|undefined,active:Model|undefined,why:string,now:number,batch?:ReturnType<typeof commodityDepth>,batchNote?:string,
@@ -954,10 +1051,12 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
  function openView(name:string){
    // A tab change is not a contract change. syncSelection enforces identity and age.
    panel.style.width='';panel.dataset.wide='false';view=name;panel.hidden=!view;panelTitle.textContent=view;previous='';guide.ariaPressed=String(name==='Decision guide');
+   panel.scrollTop=0;
    if(name){
-     if(isStudy()||!document.querySelector('.pane.heat')){
+     if(name==='Expiry board'||isStudy()||!document.querySelector('.pane.heat')){
        // Keep the study readable even when the heat pane is shorter than its toolbar.
        panel.style.cssText='position:fixed;top:40px;bottom:25px;right:0;z-index:10000;width:min(430px,95vw)';
+       if(name==='Expiry board')panel.style.width='min(508px,96vw)';
        document.body.append(panel);
      }else{
        panel.style.cssText='';
@@ -973,12 +1072,14 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
  let suspended=false,pending:Snapshot|undefined,warning='',failures=0;
  // A held picture is historical only. The normal freshness checks never change.
  const historyLimit=5*60000;
- function block(message:string,retainQuote=false){
+ function block(message:string,retainQuote=false,partial?:{data:Snapshot;row:Series}){
    if(isStudy()&&book&&!suspended&&!replaying()&&Date.now()>=book.at&&Date.now()-book.at<=15000)return;
    if(!retainQuote)discardDepth();
-   if(view&&previous!==message){
-     version++;unmount?.();unmount=undefined;previous=message;
-     body.textContent='BLOCKED · '+message;
+   const key=partial&&view==='Expiry board'?[message,partial.row.expiry,partial.data.at].join('/'):message;
+   if(view&&previous!==key){
+     version++;unmount?.();unmount=undefined;previous=key;
+     if(view==='Expiry board')waitingBoard(body,message,book??boardSelection,partial);
+     else body.textContent='BLOCKED · '+message;
    }
  }
  function badge(message:string,held:boolean){
@@ -998,6 +1099,7 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
    if(el.value!==value)el.value=value;
  }
  let book:Book|undefined,range:Range=null,data:Snapshot|undefined,request:AbortController|undefined;
+ let boardSelection:BoardSelection|undefined;
  let desiredExpiry='',desiredStrike='';
  let next=0,reason='Waiting for a matched underlying',timer=0,rendered:Series|undefined,profile:Profile|undefined;
  const archives=new Map<string,ReturnType<typeof sessionArchive>>();
@@ -1201,7 +1303,8 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
      redraw();
      const label=current?'HELD '+ist(current.row.received)+' IST':'GEX unavailable';
      badge(label+' · '+(100*row.coverage).toFixed(1)+'% OI fitted',true);
-     block(why,true);
+     block(view==='Expiry board'&&(held||pending)?'Waiting for fresh matched quotes · '+(held||'syncing'):why,true,
+       !held&&!pending&&view==='Expiry board'?{data,row}:undefined);
      info.title=info.textContent=prefix+[why,row.used+' / '+row.oi+' OI fitted',row.fitPairs+' pairs',
        'Max pain (OI) '+(row.pain?.levels.map(fmt).join(' / ')||'—'),...details].join('   ·   ');return;
    }
@@ -1220,32 +1323,37 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
      heat:blend.value==='Liquidity only'?0:Number(heat.value)/100,
      hover:s=>{info.textContent=prefix+s;hoverUntil=Date.now()+1300;},until:Math.min(book.at+15000,...data.series.map(deadline))};
    if(held)block(prefix+'waiting for fresh data');
+   else if(view==='Expiry board'&&pending)block('Waiting for next book',true);
    else if(isStudy()){redraw();return;}
    else if(linkedAxis(book)&&['Paper plan','Journal','Decision guide'].includes(view))
      block('Linked analysis only · separate price scales · paper guidance disabled',true);
    else if(book.ltp===undefined&&['Paper plan','Journal'].includes(view))
      block('Book only · trade stale or ambiguous');
    else if(view){
-     const location=view==='Decision guide'?guideLocation(range,l,book.ltp):undefined;
+     const location=view==='Decision guide'||view==='Expiry board'?guideLocation(range,l,book.ltp):undefined;
      const key=[view,row.expiry,row.at,which,x?.strike,range?.last?.at,book.ltp===undefined,
        location?.outside,location?.room,Array.from(layers).join()].join('/');
      if(previous!==key){
        previous=key;const token=++version;
        unmount?.();unmount=undefined;
+       const expanded=view==='Expiry board'?Array.from(body.querySelectorAll('details'),node=>node.open):[];
        const target=document.createElement('div');body.replaceChildren(target);
        const selected=current;
        void displayStudy(view,target,selected,data,book,k=>{
-         if(version!==token||frozen(selected)||selected.book.side)return;
+         if(version!==token||frozen(selected)||selected.book.side||pending)return;
+         if(!data?.series.find(s=>s.expiry===(k.expiry||row.expiry))?.audit.some(leg=>leg.strike===k.strike))return;
          if(k.expiry)desiredExpiry=expiry.value=k.expiry;
          show();desiredStrike=strike.value=String(k.strike);show();publishChoice();
        }).then(destroy=>{if(version===token)unmount=destroy;else destroy?.();}).catch(()=>{
          if(version===token)target.textContent='View unavailable · check the current input';
        });
+       if(expanded.length)target.querySelectorAll('details').forEach((node,i)=>node.open=!!expanded[i]);
      }
    }
    redraw();
  }
  function reset(message:string){
+   if(message==='Selection changed')boardSelection=undefined;
    desk?.reset();discardDepth();
    suspended=false;request?.abort();request=undefined;book=undefined;data=undefined;histories.clear();archives.clear();activeScope='';next=0;
    pending=undefined;warning='';failures=0;next=0;
@@ -1300,7 +1408,7 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
  }
  function tick(){
    if(pending&&Date.now()-pending.at>lifetime)pending=undefined;
-   if(isStudy()||!current||!data||!book||replaying()||pending||frozen(current)||hoverUntil&&Date.now()>hoverUntil){
+   if(isStudy()||view==='Expiry board'||!current||!data||!book||replaying()||pending||frozen(current)||hoverUntil&&Date.now()>hoverUntil){
      if(hoverUntil&&Date.now()>hoverUntil)hoverUntil=0;
      show();
    }else{
@@ -1320,7 +1428,7 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
  strike.onchange=()=>{desiredStrike=strike.value;hoverUntil=0;show();publishChoice();if(desiredStrike)fit.click();};
  const analytics=dashboard(strip,chartTime);
  const expand=document.createElement('button');expand.type='button';
- expand.setAttribute('aria-controls','map-analytics');toggle.after(expand);
+ expand.title='Show or hide the lower analytics and liquidity panels';expand.setAttribute('aria-controls','map-analytics');toggle.after(expand);
  let expanded=true;
  const chooseTime=(at?:number)=>{
    if(flowFile&&desk&&!desk.reviewingFile())output.textContent='ESTIMATED file only · Review bursts to match again';
@@ -1392,7 +1500,7 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
    return {symbol:book.symbol,strike:k,expiry:r.expiry,at:r.received,CE:leg('CE'),PE:leg('PE'),
      manual:!!sel&&linkedOptions()?.mode!=='independent',busy:!!inflight,note:sel?batchNote:display?.localClock?'Chain clock · local receipt only':''};
  }
- desk=oneDesk(strip,second,tools,chooseTime,redraw,()=>pull.click());
+ desk=oneDesk(strip,second,tools,chooseTime,redraw,()=>pull.click(),expiry,mode,summaryInput);
  function updateDesk(){
    const live=!replaying()&&current&&!frozen(current)&&data&&book&&current.row===rendered
      &&data.series.includes(current.row)&&!pending&&!warning&&!suspended&&!document.hidden;
@@ -1408,9 +1516,9 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
    analytics.area.hidden=!expanded;
    expand.hidden=strip.hidden;expand.ariaExpanded=String(expanded);expand.textContent=expanded?'Analytics −':'Analytics +';
    desk?.layout(!strip.hidden,expanded);
-   const size=expanded?'calc(144px + var(--one-floor) - var(--one-save,0px))':'calc(144px - var(--one-save,0px))';
-   strip.style.height='144px';
-   document.getElementById('app')!.style.setProperty('--map-gex-height',strip.hidden?'0px':size);
+   const size=expanded?'calc(119px + var(--one-floor) - var(--one-save,0px))':'calc(119px - var(--one-save,0px))';
+   strip.style.height='119px';
+   document.getElementById('app')!.style.setProperty('--map-gex-height',strip.hidden?'0px':('calc('+size+' + var(--one-adjust,0px))'));
    analytics.render(displayed(),true);
    window.dispatchEvent(new Event('resize'));
  }
@@ -1459,6 +1567,8 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
    depth:analytics.depth,
    selection(i:Pick<Book,'symbol'|'exchange_segment'|'security_id'|'expiry'|'side'>&{strike?:number}){
      // A selection identifies the chart. It never establishes quote freshness.
+     boardSelection=i;
+     if(view==='Expiry board'&&!book){previous='';show();}
      desk?.selection([i.symbol,i.exchange_segment+':'+i.security_id,i.expiry,i.strike||'',i.side].filter(Boolean).join(' · '));
    },
    options(value:unknown,epoch:unknown){
@@ -1482,6 +1592,7 @@ export function mountExposure(head:HTMLElement,load:(text:string)=>Snapshot,char
      }
    },
    observe(b:Book,r:Range,gap:boolean){
+     boardSelection=b;
      if(book&&(b.epoch!==book.epoch||b.symbol!==book.symbol||b.exchange_segment!==book.exchange_segment||b.security_id!==book.security_id||b.expiry!==book.expiry||b.at<book.at))reset('Book changed');
      // Depth gaps invalidate flow. The independent, dated option snapshot
      // remains usable on the same future and epoch when its own checks pass.
@@ -1703,6 +1814,105 @@ function guideEvidence(a:Model,data:Snapshot,b:Book){
  return {ctx,side,close,outside,room,risk,fitGap,checks,reasons};
 }
 
+function boardGrid(root:HTMLElement,headings:string[]){
+ const table=document.createElement('table');boardLine(root,'div','','board-scroll').append(table);
+ const head=table.createTHead().insertRow();
+ for(const value of headings){const th=document.createElement('th');th.textContent=value;head.append(th);}
+ const rows=table.createTBody();
+ return (values:string[])=>{
+   const row=rows.insertRow();
+   for(const value of values)row.insertCell().textContent=value;
+   return row;
+ };
+}
+function expiryComparison(host:HTMLElement,data:Snapshot,r:Series){
+ const scores=chartScores(data,Date.now());
+ const compare=boardGrid(host,['Expiry','OI cover','Net GEX','Zero γ','Momentum']);
+ const details=document.createElement('details');host.append(details);
+ boardLine(details,'summary','Time left, gross exposure and levels');
+ const levels=boardGrid(details,['Expiry','Time left','Gross GEX','Max pain']);
+ const walls=boardGrid(details,['Expiry','Call wall','Put wall','Chain IST']);
+ for(const s of data.series){
+   const score=s.levels?scores.find(x=>x.expiry===s.expiry)?.score:null;
+   const tr=compare([s.expiry,fmt(100*s.coverage)+'%',s.levels?fmt(s.levels.net):'Unready',fmt(s.levels?.nearestZeroGamma),score?fmt(score.total):'—']);
+   if(s===r)tr.setAttribute('aria-current','true');
+   const minutes=Math.max(0,Math.floor(s.time*365*1440));
+   levels([s.expiry,Math.floor(minutes/1440)+'d '+Math.floor(minutes%1440/60)+'h '+minutes%60+'m',fmt(s.levels?.gross),
+     s.levels&&s.pain?.levels.map(fmt).join(' / ')||'—']);
+   walls([s.expiry,fmt(s.levels?.callWall),fmt(s.levels?.putWall),ist(s.received)]);
+ }
+ boardLine(details,'p','Time remaining at the chain observation. Walls and max pain are reference levels, not targets.');
+ boardLine(host,'p','Highlighted expiry is selected. Momentum is experimental. A dash means unavailable. Compare each expiry separately.','board-note');
+}
+
+function expiryGuide(host:HTMLElement,a:Model,data:Snapshot,b:Book){
+ const {row:r,profile:p,range,history}=a,l=r.levels!,k=a.selected||p.atm,pair=p.byStrike.get(k);
+ const {checks,ctx,close,room,fitGap,outside,reasons}=guideEvidence(a,data,b);
+ const last=history.at(-1),major=last?.at===r.at?last:undefined;
+ const zero=l.nearestZeroGamma,mark=r.price;
+ const distance=(n:number|null|undefined)=>n==null?'—':fmt(n)+' ('+(n>mark?'+':'')+fmt(n-mark)+')';
+ const section=(title:string)=>{
+   const el=document.createElement('details');host.append(el);boardLine(el,'summary',title);return el;
+ };
+ const line=(value:string,kind='')=>boardLine(host,'p',value,kind);
+ const title=(value:string)=>boardLine(host,'h3',value);
+ boardLine(host,'div',boardLabel(b),'board-id');
+ const caution=ctx?.trap?'Possible trap · ':ctx?.state?ctx.state+' · ':'';
+ boardLine(host,'strong',caution+checks.state+' · '+checks.missing.length+' of 8 checks unmet','board-state');
+ line(linkedAxis(b)?'Linked reference only. Premium, spot and futures use separate scales. Check the underlying chart for an opening-range break.':
+   !ctx?'Wait for a complete opening range and a closed 5-minute candle.':
+   b.ltp==null?'No fresh trade to confirm the close. Wait for a matching trade.':
+   expiryWatch(ctx.state,ctx.trap,outside,checks.gates[2][1]));
+ line('No entry signal. Verify futures flow, tradable CE / PE depth and premium risk in Depth sync and the Decision guide.','board-note');
+ const gate=section('Eight paper checks · why to wait');
+ checks.gates.forEach(([label,pass],i)=>{
+   boardLine(gate,'div',label+' · '+(pass?'Pass':reasons[i]),pass?'':'board-missing');
+ });
+ if(!linkedAxis(b)){
+   boardFacts(gate,[['Opening range',range?fmt(range.lower)+' – '+fmt(range.upper):'Incomplete'],
+     ['5m close / midpoint',fmt(close)+' / '+fmt(range?.mid)],['Room at close',fmt(room)],
+     ['Structure',ctx?ctx.structure+' · '+ctx.shift:'Unavailable']]);
+   boardLine(gate,'p','2R requires room to the wall of at least twice the distance to the range midpoint, at both the close and latest price. This measures underlying points, not premium loss.');
+ }
+ title('Expiry '+r.expiry+' · '+(b.side?'Locked':a.selected?'Selected':'ATM')+' '+fmt(k));
+ line((isCash(r)?'Spot ':'Fitted future ')+fmt(mark)+' · '+fmt(100*r.coverage)+(isCash(r)?'% declared OI coverage':'% OI fitted')+
+   ' · Chain '+ist(r.received)+' IST','board-note');
+ boardFacts(host,[['Net GEX',fmt(l.net)],['Gross GEX',fmt(l.gross)],
+   ['Zero γ (distance)',distance(zero)],['Expected move',p.move==null?'—':'±'+fmt(p.move)],
+   ['Call wall',distance(l.callWall)],['Put wall',distance(l.putWall)],
+   ['Major + / −',fmt(major?.plus)+' / '+fmt(major?.minus)],['Max pain',r.pain?.levels.map(fmt).join(' / ')||'—']]);
+ line(l.units+' · Assumes CE+ / PE−. '+(l.net<0?'Negative gamma can amplify moves in either direction.':l.net>0?'Positive gamma can dampen moves.':'No net gamma bias.')+' Dealer positions are unknown.','board-note');
+ const change=section('Exposure changes and strike concentration');
+ const v=major?.sample,prior=history.at(-2);
+ const shift=(now:number|null|undefined,old:number|null|undefined)=>v?.velocity!=null&&now!=null&&old!=null?fmt(now-old):'—';
+ boardFacts(change,[['Net GEX / minute',fmt(v?.velocity)],['Change in expiry OI',fmt(v?.oi)],
+   ['Call wall change',shift(l.callWall,prior?.call)],['Put wall change',shift(l.putWall,prior?.put)],
+   ['CE / PE volume change',fmt(v?.volumeChange?.CE)+' / '+fmt(v?.volumeChange?.PE)],['Selected strike Δ OI',fmt(pair?.['Δ OI'])]]);
+ boardLine(change,'p','Changes require comparable snapshots. Volume alone cannot identify buyers or sellers.');
+ const top=boardGrid(change,['Strike','CE GEX','PE GEX','Net GEX','Gross share']);
+ const ranked=p.rows.flatMap(x=>x.Net==null||x.Unsigned==null?[]:[{...x,net:x.Net,gross:x.Unsigned}])
+   .sort((x,y)=>Math.abs(y.net)-Math.abs(x.net)||x.strike-y.strike);
+ for(const x of ranked.slice(0,5))top([fmt(x.strike),fmt(x.Calls),fmt(x.Puts),fmt(x.net),l.gross>0?fmt(100*x.gross/l.gross)+'%':'—']);
+ boardLine(change,'p','Top five by absolute net exposure. Gross share measures this strike’s contribution to the selected expiry. Concentration alone cannot confirm a breakout or manipulation.');
+ const add=boardGrid(host,['Leg / ID','Bid','Ask','Spread','IV','OI']);
+ for(const [right,o] of [['CE',pair?.CE],['PE',pair?.PE]] as const){
+   const valid=o?.quoted&&o.ask>o.bid&&o.bid>0;
+   add([right+' '+(o?.key??'—'),fmt(valid?o.bid:null),fmt(valid?o.ask:null),fmt(valid?o.ask-o.bid:null),
+     o?.consistent&&o.iv&&o.iv>0?fmt(100*o.iv)+'%':'—',fmt(o?.contracts)]);
+ }
+ if(fitGap)line(fitGap,'board-missing');
+ line((isCash(r)?'OI in underlying units.':'Reported OI units and individual quote times unverified.')+' Bid / ask quotes do not prove fill size.','board-note');
+ const risk=section('Contract details and indicative costs');
+ for(const o of [pair?.CE,pair?.PE])if(o)boardLine(risk,'div',o.right+' · Tick '+fmt(o.tick)+' · Lot '+fmt(o.lot)+' · Volume '+fmt(o.volume));
+ const costs=commodityEstimate(b,r,pair,Date.now());
+ for(const note of costs.length?costs:['Verified cost and exit liquidity unavailable.'])boardLine(risk,'p',note);
+ boardLine(risk,'p','A long option can lose the full premium plus charges. Expected move uses the ATM straddle midpoint, not a price target.');
+ title('Compare expiries');
+ expiryComparison(host,data,r);
+ title('Strike × expiry');
+ line(b.side?'This option locks the expiry and strike.':'Choose a populated cell to inspect that expiry and strike.');
+}
+
 async function displayStudy(name:string,host:HTMLElement,a:Model,data:Snapshot,b:Book,
   pick:(v:{strike:number;expiry?:string})=>void):Promise<undefined|(()=>void)>{
  const {profile:p,row:r,range,history:h}=a,l=r.levels!,k=a.selected||p.atm,pair=p.byStrike.get(k);
@@ -1726,7 +1936,8 @@ async function displayStudy(name:string,host:HTMLElement,a:Model,data:Snapshot,b
  }
  const mark=r.price;
  const stamp=data.symbol+' · '+r.expiry+' · '+ist(r.received)+' IST';
- text(stamp+' · '+fmt(100*r.coverage)+'% OI fitted');
+ if(name==='Expiry board')expiryGuide(host,a,data,b);
+ else text(stamp+' · '+fmt(100*r.coverage)+'% OI fitted');
  if(['Map','Profiles','Session heat','Price pane','Expiry board'].includes(name)){
    const {mountEdge}=await import('./gex-edge.ts');
    if(!host.isConnected)return;

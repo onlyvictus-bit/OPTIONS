@@ -760,3 +760,27 @@ Approved scope covers chart-only handover, retention and isolated recovery. Repr
 ## SBIN after-hours verification 2027-01-01
 
 backend/orb20.py and backend/test_orb20.py cover archive identity, closed minutes and chart-only persistence. backend/gex_provider.py and backend/test_gex_provider.py reuse the ORB history downloader. See SBIN-candle-check.md and SBIN-candle-check.zip. Both localhost charts restored 19 sampled minutes after 18108 restart and refresh. Full provider history, independent activation and live recovery remain pending.
+
+## White One Chart controls
+Reuse native Moments and depth seek, paper gates, signed and unsigned exposure and the filtered cash repricing engine. Move existing controls once, keep recording provenance visible and preserve the independent replay workspace. Verify both chart sizes, controls, numerical samples, isolation, rollback and HTTP assets before acceptance.
+
+## White One Chart publication 2027-01-01 | index-D9cxIdi0.js
+
+Published to 18108 and 63863 after isolated rollback. 80/80 HTTP files per site. Both browser runs exercised recorded SBIN controls. Retry intercepted. 135 focused tests and TypeScript passed. Eight isolated cases plus a single-expiry synthetic volume check passed. Live source stale. Multiple dates and live reconnect pending.
+
+## One Chart toolbar | 2027-01-02 IST | index-fI7uPKME.js
+
+Approved toolbar reduction published on both ports after isolated rollback checks. Browser tests verified nine buttons on One Chart and fourteen in offline replay. All four menu studies remain accessible. 127 focused and eight tooltip tests passed. Live book unavailable.
+
+
+## Expiry board | 2027-01-02 IST | index-DzCgArvM.js
+
+Approved diagnostics, expiry comparison, strike inspection and gated guidance shipped on both chart hosts. The chart owns selection and model inputs. Host health can explain missing data only. Preserve the original HeatBoard and keep historical replay separate. TypeScript and 137 focused regressions passed. Two-date GOLD playback, missing quotes, stale cutoff, selected PE and BSE fixtures, browser navigation and isolated rollback passed. Next acceptance needs an authorized cash publisher and fresh market-hours data. See Expiry-board-checks.zip.
+
+## Cash catalog and publisher | 2027-01-02
+
+Cash publisher milestone. Reuse the ORB provider, dated master and linked-session loader. Scoped catalog plus pinned bindings verified against the public CSV. Four offline switches, two isolated process initializations, eight served-asset fixture views and four candidate views passed. The balanced SENSEX regression required exact gamma cancellation. No live authorization inferred. See Cash-publisher-verification.md in the continuation outputs.
+
+## OPTIONS main publication | 2027-01-02
+
+Approved scope covers the pending One Chart, expiry guidance and cash catalog source, tests, release note and project documentation. Pre-push checks passed across four TypeScript projects, 179 Node tests, ten provider tests and the offline chart host suite. Keep broker sessions, runtime data and the separate Trade Vision checkout outside this publication. Verify the pushed revision against GitHub main. The live cash publisher still needs independent activation.

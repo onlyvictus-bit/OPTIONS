@@ -2143,3 +2143,20 @@ Chart-publication-evidence.zip contains release manifests, verification logs and
 ## SBIN after-hours verification 2027-01-01
 
 backend/orb20.py and backend/test_orb20.py cover archive identity, closed minutes and chart-only persistence. backend/gex_provider.py and backend/test_gex_provider.py reuse the ORB history downloader. See SBIN-candle-check.md and SBIN-candle-check.zip. Both localhost charts restored 19 sampled minutes after 18108 restart and refresh. Full provider history, independent activation and live recovery remain pending.
+
+## White One Chart publication 2027-01-01 | index-D9cxIdi0.js
+
+src/app/gex-desk.ts and gex-desk.css own the two rows, hints, folds and session bookmarks. gex-native.ts supplies cash summary inputs. dhan-source.ts and orb-candles.ts reuse the existing seek, recording, layers, More menu, size control and guide. Evidence in White-One-Chart-checks.zip. Rollback archive in work/white-release/both-before.zip in the 2026-12-30 continuation workspace.
+
+## One Chart toolbar | 2027-01-02 IST | index-fI7uPKME.js
+
+src/app/gex-cockpit.ts filters five shortcuts from the embedded toolbar and keeps One chart selected for menu studies. See One-Chart-toolbar-checks.zip in continuation outputs.
+
+
+## Expiry board | 2027-01-02 IST | index-DzCgArvM.js
+
+src/app/gex-native.ts owns expiryWait, expiryWatch, waitingBoard, expiryGuide and expiryComparison. src/app/gex-desk.css styles the board. tests/gex-mcx.test.mts covers blocked states, symbol and venue isolation and failed-break cautions. See Expiry-board-checks.zip in continuation outputs and work/expiry-release/both-before.zip for rollback.
+
+## Cash catalog and publisher | 2027-01-02
+
+backend/phase1_master.py builds and checks dated cash catalogs. scripts/gex-session.mts accepts cashCatalog during linked preparation. backend/gex.ts cancels exact opposite gamma terms. Regressions are in backend/test_gex_provider.py and tests/gex.test.mts. Configuration notes are in GEX-OFFLINE.md.

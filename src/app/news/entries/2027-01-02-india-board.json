@@ -1,0 +1,19 @@
+{
+ "id": "2027-01-02-india-board",
+ "date": "2027-01-02",
+ "kind": "new",
+ "text": {
+  "en": "In One Chart, open Expiry board to compare expiries, inspect a strike and see why guidance is blocked. Map, Profiles, Session heat and Price pane are under Layers → Chart views.",
+  "de": "In One Chart kannst du unter Expiry board Verfallstermine vergleichen, einen Basispreis prüfen und sehen, warum Hinweise gesperrt sind. Map, Profiles, Session heat und Price pane findest du unter Layers → Chart views.",
+  "es": "En One Chart, abre Expiry board para comparar vencimientos, revisar un precio de ejercicio y ver por qué se bloqueó la orientación. Map, Profiles, Session heat y Price pane están en Layers → Chart views.",
+  "fr": "Dans One Chart, ouvrez Expiry board pour comparer les échéances, examiner un prix d’exercice et voir pourquoi les indications sont bloquées. Retrouvez Map, Profiles, Session heat et Price pane sous Layers → Chart views.",
+  "it": "In One Chart apri Expiry board per confrontare le scadenze, esaminare uno strike e capire perché le indicazioni sono bloccate. Trovi Map, Profiles, Session heat e Price pane in Layers → Chart views.",
+  "ja": "One Chart の Expiry board で満期日を比較し、権利行使価格やガイダンスが保留されている理由を確認できます。Map、Profiles、Session heat、Price pane は Layers → Chart views にあります。",
+  "ko": "One Chart의 Expiry board에서 만기일을 비교하고 행사가와 안내가 보류된 이유를 확인하세요. Map, Profiles, Session heat, Price pane은 Layers → Chart views에 있습니다.",
+  "pt": "Em One Chart, abra Expiry board para comparar vencimentos, consultar um preço de exercício e ver por que as orientações estão bloqueadas. Map, Profiles, Session heat e Price pane ficam em Layers → Chart views.",
+  "ru": "В One Chart откройте Expiry board, чтобы сравнить даты экспирации, проверить страйк и узнать, почему подсказки заблокированы. Map, Profiles, Session heat и Price pane находятся в Layers → Chart views.",
+  "tr": "One Chart içinde Expiry board ile vadeleri karşılaştırın, kullanım fiyatını inceleyin ve yönlendirmenin neden engellendiğini görün. Map, Profiles, Session heat ve Price pane seçenekleri Layers → Chart views altında.",
+  "uk": "Відкрийте Expiry board в One Chart, щоб порівняти дати експірації, перевірити страйк і дізнатися, чому підказки заблоковано. Map, Profiles, Session heat і Price pane розміщено в Layers → Chart views.",
+  "zh": "在 One Chart 中打开 Expiry board，可比较到期日、查看行权价并了解暂停提供指引的原因。Map、Profiles、Session heat 和 Price pane 位于 Layers → Chart views 下。"
+ }
+}

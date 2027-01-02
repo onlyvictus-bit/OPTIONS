@@ -67,7 +67,7 @@ function menu(cursor:()=>GexCursor|null){
    const launch=document.createElement('button');
    let auto=localStorage.getItem('mapper-orb-auto')!=='off',busy=false;
    async function ensureReader(){
-     launch.textContent=auto?t('Pause ORB auto-reconnect'):t('Resume ORB auto-reconnect');
+     launch.title=auto?'Pause the chart reader retry':'Resume the chart reader retry';launch.textContent=auto?t('Pause ORB auto-reconnect'):t('Resume ORB auto-reconnect');
      if(!auto||busy||location.host!=='127.0.0.1:18108')return;
      busy=true;
      try{await fetch('/open-orb',{method:'POST',headers:{'x-mapper':'open'},signal:AbortSignal.timeout(5000)});}
@@ -268,7 +268,32 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
     guide.id='orb-evidence';guide.style.cssText='display:inline-block;vertical-align:top;cursor:pointer;color:#9de7ec;margin-right:12px';
     note.style.cssText='position:fixed;top:76px;right:8px;max-width:min(470px,90vw);white-space:pre-line;background:#071d29;color:#def3ed;padding:12px;line-height:1.55;border:1px solid #346375';
     note.textContent='BLOCKED · Waiting for a fresh underlying book';
-    guide.append(title,note);bar.before(guide);
+    guide.append(title,note);
+    const nav=document.getElementById('india-nav')!,more=document.getElementById('one-more');
+    if(head&&more){
+      const controls=document.createElement('div');controls.id='one-controls';
+      head.querySelector('[aria-controls="map-analytics"]')?.after(controls);
+      const scroll=document.createElement('div');scroll.className='one-scroll';
+      head.prepend(scroll);
+      while(scroll.nextElementSibling&&!scroll.nextElementSibling.classList.contains('one-caption'))scroll.append(scroll.nextElementSibling);
+      const [heat,liquidity]=Array.from(nav.children) as HTMLElement[];
+      heat.title='Toggle original heatmap and strong support or resistance';liquidity.title='Liquidity weighting and visual alerts';
+      controls.append(heat,liquidity);
+      for(const item of Array.from(nav.children) as HTMLElement[]){
+        if(item===bar||item===metrics)continue;
+        item.title=item instanceof HTMLSelectElement?'Open locally saved depth in replay':item.textContent||'Reader settings';
+        more.append(item);
+      }
+      nav.classList.add('one-status');
+      guide.removeAttribute('style');note.removeAttribute('style');
+      (document.querySelector('.one-guide')??more).append(guide);
+      const top=document.querySelector<HTMLElement>('.one-top')!;
+      const measure=()=>{
+        const height=(top?.offsetHeight??0)+nav.offsetHeight-76;
+        document.getElementById('app')!.style.setProperty('--one-extra',height+'px');
+      };
+      const sizes=new ResizeObserver(measure);sizes.observe(nav);if(top)sizes.observe(top);measure();
+    }else bar.before(guide);
   }
   let cachedBars:number[][]|undefined,minute=-1,opening=0,range:ReturnType<typeof sampledRange>=null;
   function showContext(f:Frame){
@@ -712,7 +737,18 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
     const latest=document.createElement('button');latest.textContent=t('Latest depth');
     bar.before(slider,latest);
     const nav=document.getElementById('india-nav')!;
-    nav.insertBefore(slider,nav.children[2]??null);slider.after(latest);
+    const controls=orb?document.getElementById('one-controls'):null;
+    if(controls){
+      slider.title='Review a retained depth snapshot. Latest returns to the current book.';
+      latest.title='Leave depth replay';controls.append(slider,latest);
+      slider.id='one-depth-seek';
+      slider.addEventListener('one-jump',e=>{
+        const stamp=(e as CustomEvent<number>).detail;
+        const n=frames.findIndex(row=>row.mapper.time===stamp);
+        if(n>=0){slider.value=String(n);slider.dispatchEvent(new Event('input'));}
+        else metrics.textContent='Bookmark outside retained depth';
+      });
+    }else{nav.insertBefore(slider,nav.children[2]??null);slider.after(latest);}
     const seek=(at:number|null)=>window.dispatchEvent(new CustomEvent('mapper-seek',{detail:at}));
     slider.oninput=()=>{const row=frames[Number(slider.value)];if(row){
       if(binary)pinned=row;
@@ -771,9 +807,13 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
     let shown=-1;let lastSample=-1;
     function sync(){
       slider.max=String(index);slider.disabled=index===0;
+      if(controls&&!replaying()&&slider.dataset.stamp!==String(frames[index]?.mapper.time)){
+        slider.dataset.stamp=String(frames[index]?.mapper.time??'');window.dispatchEvent(new Event('one-depth-clock'));
+      }
       const replay=replaying();
       if(note&&replay)note.textContent='BLOCKED · historical cursor · current guide suspended';
       latest.hidden=!replay;
+      if(controls)slider.dataset.review=String(replay);
       if(!replay||replayPace()!==0)pinned=undefined;
       if(!replay&&!seeking){slider.value=String(index);return;}
       const at=pageNow();
@@ -798,7 +838,7 @@ export async function dhanSource(chartTime:()=>string=()=>'1m'):Promise<DataSour
       if(displayed===frames[n]&&replay===seeking){tape?.display(at);return;}
       const forward=replay&&seeking&&n>lastSample&&frames[lastSample]===displayed;
       displayed=frames[n];
-      shown=frames[n]!.mapper.time;seeking=replay;slider.value=String(n);
+      shown=frames[n]!.mapper.time;if(controls){slider.dataset.stamp=String(shown);window.dispatchEvent(new Event('one-depth-clock'));}seeking=replay;slider.value=String(n);
       const row=frames[n]!,prefix=frames.slice(0,n+1);
       if(!forward)features.reset();
       for(const f of forward?prefix.slice(lastSample+1):prefix){

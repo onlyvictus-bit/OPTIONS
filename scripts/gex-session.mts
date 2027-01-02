@@ -96,16 +96,18 @@ async function publishCash(folder:string,policy:string,linked=false,stream?:Asyn
  if(!last&&!stream)throw Error('Empty session');
 }
 
-function dated(root:string,p:Record<string,any>,linked=false){
+function dated(root:string,p:Record<string,any>,linked=false,catalog?:string){
 const bytes=JSON.stringify(p);
 // Reuse the existing CSV interpretation, calendar and tick conversions.
 // One local Python invocation per session, never per quote.
 const loader=String.raw`
 import sys,json
-from phase1_master import load_master,session_at,IST
+from phase1_master import load_master,session_at,IST,cash_binding
 from phase3_contract import binding
 from datetime import datetime
 p=json.load(sys.stdin)
+derived=cash_binding(sys.argv[1],p,sys.argv[2]) if len(sys.argv)>2 else {}
+p.update(derived)
 m=load_master(sys.argv[1],p['day'],p['master'])
 seg=p['segment']
 def instant(s):
@@ -130,11 +132,12 @@ if p.get('spotKey'):
 legs=[binding(r,5,p['calendar']) for r in rows if r['instrument']==kind and r['expiry'] in p['settlement']]
 if not legs or set(p['settlement'])!={l['expiry'] for l in legs}:raise ValueError('missing series')
 if p.get('driftExpiry') and (p['driftExpiry'] not in p['settlement'] or p['driftExpiry']<=p['day']):raise ValueError('drift tenor')
-print(json.dumps(dict(legs=legs,futureLot=int(future['lot_size']),futureTick=float(future['tick_size']),futureKey=seg+':'+future['security_id'])))
+print(json.dumps(dict(derived=derived,legs=legs,futureLot=int(future['lot_size']),futureTick=float(future['tick_size']),futureKey=seg+':'+future['security_id'])))
 `;
 type Leg={segment:string;native_id:string;tick_num:number;tick_den:number;lot:number;code:string;right:string;expiry:string;strike:string};
-const m:{legs:Leg[];futureKey:string;futureTick:number;futureLot:number}=JSON.parse(execFileSync('python',
-  ['-B','-c',loader,resolve(root)],{cwd:fileURLToPath(new URL('../backend/',import.meta.url)),input:bytes,maxBuffer:64<<20}).toString());
+const m:{derived:Partial<Universe>;legs:Leg[];futureKey:string;futureTick:number;futureLot:number}=JSON.parse(execFileSync('python',
+  ['-B','-c',loader,resolve(root),...(catalog?[catalog]:[])],{cwd:fileURLToPath(new URL('../backend/',import.meta.url)),input:bytes,maxBuffer:64<<20}).toString());
+p={...p,...m.derived};
 const contracts=m.legs.map(l=>{
   if(![l.tick_num,l.tick_den,l.lot].every(Number.isSafeInteger))throw Error('unsafe master precision');
   const key=l.segment+':'+l.native_id;
@@ -167,8 +170,9 @@ if(root==='--publish'||root==='--publish-linked'){
  const bytes=readFileSync(path);
  if(sha(bytes)!==pin||!isAbsolute(folder)||!statSync(folder).isDirectory())throw Error('Manifest or directory');
  const source=JSON.parse(bytes.toString('utf8'));
+ if('cashCatalog' in source&&(typeof source.cashCatalog!=='string'||!/^[0-9a-f]{64}$/.test(source.cashCatalog)))throw Error('Invalid cash catalog pin');
  const revisions=source.revisions.map((r:{series:Record<string,unknown>[]})=>({...r,
-   series:r.series.map(u=>dated(source.masterRoot,u,true))}));
+   series:r.series.map(u=>dated(source.masterRoot,u,true,u.segment==='MCX_COMM'?undefined:source.cashCatalog))}));
  const plan=encode({schema:'dhan-independent-v1',port:source.port,revisions});
  const file=resolve(folder,'provider.json');
  writeFileSync(file,plan,{flag:'wx',mode:0o600});

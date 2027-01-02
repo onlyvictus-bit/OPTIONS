@@ -23,20 +23,63 @@ type PremiumLeg={key:string;bid?:number;ask?:number;depth?:DepthBook;received?:n
 export type PremiumView={symbol:string;expiry:string;strike:number;at:number;CE?:PremiumLeg;PE?:PremiumLeg;
  manual:boolean;busy:boolean;note:string};
 type Evidence={checks:ReturnType<typeof paperGates>;reasons:string[];room:number|null;risk:number|null};
-export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,choose:(at?:number)=>void,redraw:()=>void,readBooks:()=>void){
+export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,choose:(at?:number)=>void,redraw:()=>void,readBooks:()=>void,expiry:HTMLSelectElement,mode:HTMLSelectElement,report:typeof import('./gex-native.ts').summaryInput){
  const app=document.getElementById('app')!;
- const compact=button(tools,'Details',()=>{
-   document.body.classList.toggle('one-detail');
-   compact.ariaPressed=String(document.body.classList.contains('one-detail'));
-   window.dispatchEvent(new Event('resize'));
+ const top=node(document.body,'div','','one-top');
+ document.getElementById('india-nav')!.before(top);
+ const control=document.querySelector<HTMLElement>('.one-head')!;
+ const replay=node(top,'div','','one-play'),cards=node(top,'div','','one-cards');
+ function fold(label:string,target:HTMLElement,key:string,initial=false){
+   let closed=initial;
+   try{closed=(localStorage.getItem(key)??String(initial))==='true';}catch{}
+   const b=button(control,label,()=>{
+     closed=!closed;apply();try{localStorage.setItem(key,String(closed));}catch{}
+     window.dispatchEvent(new Event('resize'));
+   });
+   control.querySelector('.one-caption')!.before(b);
+   function apply(){
+     target.classList.toggle('one-folded',closed);
+     b.textContent=label+(closed?' +':' −');b.ariaExpanded=String(!closed);
+     b.title=(closed?'Show ':'Hide ')+label.toLowerCase()+' controls';
+     if(target===second)document.body.style.setProperty('--one-adjust',closed?'-30px':'0px');
+   }
+   apply();return b;
+ }
+ const toggles=[fold('Replay',replay,'one-play-fold'),fold('Summary',cards,'one-card-fold'),fold('Layers',second,'one-layers-fold',innerHeight<830)];
+ second.classList.add('one-layers');
+ const badge=node(replay,'strong','Chart linked');
+ badge.title='Review only the selected instrument. The outer synthetic replay stays separate.';
+ const play=button(replay,'▶ Play',()=>startPlay());
+ play.title='Play retained GEX observations, or recorded depth when no GEX history is available';
+ const reportTime=node(replay,'span'),depthTime=node(replay,'span');
+ reportTime.title='Selected option-chain observation in IST';depthTime.title='Visible book receipt in IST';
+ const mark=button(replay,'☆ Bookmark',()=>bookmark());
+ mark.title='Save this observation until the instrument changes or the page closes';
+ const saved=node(replay,'select');saved.title=saved.ariaLabel='Jump to a saved observation';saved.hidden=true;
+ expiry.title='Chart expiry for strikes, overlays and checks';
+ const scope=node(replay,'select');scope.ariaLabel='Summary expiry group';scope.title='Exposure summary only. Chart and paper checks keep their selected expiry.';
+ for(const name of ['Chart expiry','All expiries','Nearest expiry','Weekly','Monthly','Select expiries'])scope.add(new Option(name));
+ const custom=node(replay,'select');custom.multiple=true;custom.size=2;custom.hidden=true;custom.ariaLabel=custom.title='Select dates for summary with Ctrl or Shift';
+ const oi=button(replay,'OI',()=>weight(false)),plus=button(replay,'OI + Volume',()=>weight(true));
+ oi.title='Use open interest only';plus.title='Research summary only. Requires matched volume units and timestamps. Volume is not open positions.';
+ const signed=button(replay,'Signed',()=>setMode('Net')),gross=button(replay,'Unsigned',()=>setMode('Unsigned'));
+ signed.title='Net GEX with assumed positive calls and negative puts';gross.title='Gross GEX without cancelling calls against puts';
+ function setMode(value:string){mode.value=value;mode.dispatchEvent(new Event('change'));render(true);}
+ const cells=['ORB status','Futures','Net GEX / 1% move','Nearest zero γ','Chain health'].map(label=>{
+   const cell=node(cards,'div');return {cell,label:node(cell,'small',label),value:node(cell,'b','—'),hint:node(cell,'span','Waiting for data')};
  });
- compact.className='one-details';
+ function card(i:number,value:string,hint:string){
+   const c=cells[i]!;write(c.value,value);write(c.hint,hint);c.cell.title=c.label.textContent+' · '+value+' · '+hint;
+ }
  const summary=node(strip,'div','','one-summary'),headline=node(summary,'strong'),net=node(summary,'b'),location=node(summary,'span'),pressure=node(summary,'span');
- const moments=node(strip,'div','','one-moments');
- node(moments,'strong','Moments');
+ const moments=node(document.body,'div','','one-moments');moments.popover='auto';
+ const eventsMenu=button(replay,'Moments',()=>moments.togglePopover());
+ eventsMenu.title='Review significant changes in this instrument’s GEX history';
  const jumps=node(moments,'div'),seek=input(moments,'Observation replay','range');
- seek.min='0';seek.step='1';seek.max='0';
- const latest=button(moments,'Latest',()=>pin());
+ eventsMenu.disabled=true;seek.disabled=true;seek.min='0';seek.step='1';seek.max='0';
+ const latest=button(moments,'Latest',()=>{stopPlay();pin();document.querySelector<HTMLButtonElement>('#one-depth-seek + button')?.click();});
+ latest.title='Return to the newest available observations';replay.insertBefore(seek,reportTime);replay.insertBefore(latest,mark);
+ replay.insertBefore(eventsMenu,mark);
  const rail=node(strip,'aside','','one-guide'),level=node(rail,'section');
  const title=node(level,'strong','Decision guide'),condition=node(level,'div'),levels=node(level,'div','','one-levels');
  rail.setAttribute('aria-label','Decision guide');
@@ -110,7 +153,8 @@ export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,c
  });
  bell.ariaPressed='false';
  bell.title='Optional local crossing chime. Enable γ alerts and the main Sounds switch. Silent during review.';
- const live=node(moments,'span');live.setAttribute('role','status');
+ net.className='one-old-net';
+ const live=node(summary,'span');live.setAttribute('role','status');
  const bookToggle=button(second,'Book −',()=>{showBook=!showBook;position();});
  let showBook=true,enabled=false,active=false,expanded=false,held=false,project=false;
  const clocks=new WeakMap<Point,string>();
@@ -124,6 +168,125 @@ export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,c
    const d=books[i];
    return d&&t-d.at<=15000?d:undefined;
  };
+ let volume=false,playing=0,projection:Worker|undefined,revision=0,requested='';
+ const depthSeek=()=>document.querySelector<HTMLInputElement>('#one-depth-seek');
+ function stopPlay(){clearInterval(playing);playing=0;write(play,'▶ Play');}
+ function startPlay(){
+   if(playing){stopPlay();return;}
+   const gex=!seek.disabled&&history.length>1,track=gex?seek:depthSeek();
+   if(!track||track.disabled)return;
+   let i=track.valueAsNumber>=Number(track.max)?0:track.valueAsNumber;
+   function step(){
+     if(!track||track.disabled||!active||document.hidden||i>Number(track.max)){stopPlay();return;}
+     if(gex)pin(history[i]?.at);
+     else{track.value=String(i);track.dispatchEvent(new Event('input'));}
+     if(i++>=Number(track.max))stopPlay();
+   }
+   write(play,'Ⅱ Pause');playing=window.setInterval(step,gex?900:350);step();
+ }
+ function clearChainMarks(){
+   for(const option of Array.from(saved.options))if(option.value.startsWith('GEX '))option.remove();
+   saved.hidden=saved.options.length<2;
+ }
+ function bookmark(){
+   const depth=depthSeek(),gex=!seek.disabled&&history.length>0;
+   const at=gex?history[seek.valueAsNumber]?.at:Number(depth?.dataset.stamp);
+   if(!at)return;
+   if(!saved.options.length)saved.add(new Option('Saved',''));
+   const id=(gex?'GEX':'Depth')+' '+at;
+   if(!Array.from(saved.options).some(o=>o.value===id))saved.add(new Option(id.split(' ')[0]+' '+time(at),id));
+   if(saved.options.length>101)saved.remove(1);
+   saved.hidden=false;
+ }
+ saved.onchange=()=>{
+   stopPlay();const [type,stamp]=saved.value.split(' ');saved.selectedIndex=0;
+   const at=Number(stamp);
+   if(type==='GEX'&&!held&&history.some(p=>p.at===at&&p.source))pin(at);
+   else if(type==='Depth')depthSeek()?.dispatchEvent(new CustomEvent('one-jump',{detail:at}));
+   else write(live,'Observation no longer available');
+ };
+ function weight(on:boolean){volume=on;render(true);}
+ scope.onchange=()=>{custom.hidden=scope.value!=='Select expiries';render(true);};
+ custom.onchange=()=>render(true);
+ function clocksOnly(){
+   seek.hidden=seek.disabled;
+   const track=depthSeek(),stamp=Number(track?.dataset.stamp);
+   write(badge,!seek.disabled?'GEX linked':track&&!track.disabled?'Depth replay':'Chart linked');
+   write(depthTime,'Depth '+(stamp?time(stamp)+' IST':'—'));
+   play.disabled=mark.disabled=(seek.disabled||history.length<2)&&(!track||track.disabled);
+ }
+ const onDepth=()=>clocksOnly();
+ function hint(e:Event){
+   const el=e.target;
+   if(!(el instanceof HTMLElement))return;
+   const text=el.closest<HTMLElement>('[title]')?.title;
+   if(!text||!el.closest('.one-top,.one-head,#one-more,.one-layers'))return;
+   const rect=el.getBoundingClientRect();
+   tip.textContent=text;tip.hidden=false;
+   tip.style.top=Math.min(innerHeight-tip.offsetHeight-5,rect.bottom+5)+'px';
+   tip.style.left=Math.max(4,Math.min(innerWidth-tip.offsetWidth-6,rect.left))+'px';
+ }
+ const tip=node(document.body,'div','','one-hint');tip.hidden=true;
+ const unhint=()=>{tip.hidden=true;};
+ for(const type of ['mouseover','focusin'])document.addEventListener(type,hint);
+ for(const type of ['mouseout','focusout','pointerdown','keydown'])document.addEventListener(type,unhint);
+
+ window.addEventListener('one-depth-clock',onDepth);
+ function summaryRows(p:Point|undefined,d:FrameDepth|undefined,at:number,cut?:number){
+   const r=p?.source,m=model;
+   clocksOnly();
+   if(d&&!seek.disabled)write(depthTime,'Depth '+time(d.at)+' IST');
+   write(reportTime,'Report '+(p?time(p.at)+' IST':'—'));
+   const unsigned=mode.value==='Unsigned';
+   signed.ariaPressed=String(mode.value==='Net');gross.ariaPressed=String(unsigned);
+   write(cells[2]!.label,(unsigned?'Gross':'Net')+' GEX / 1% move');
+   const input=r?report(r,cut??Date.now()):undefined;
+   plus.disabled=!input?.volume;if(plus.disabled)volume=false;
+   plus.title=plus.disabled?'Unavailable without verified volume units and fresh timestamps':'Research summary only. Volume is not open positions.';
+   oi.ariaPressed=String(!volume);plus.ariaPressed=String(volume);
+   scope.disabled=!input;custom.disabled=!input;
+   if(!input){scope.selectedIndex=0;custom.hidden=true;}
+   const dates=input?.levels.expiries.map(e=>e.expiry).sort()??[];
+   if(custom.dataset.dates!==dates.join()){
+     custom.dataset.dates=dates.join();custom.replaceChildren(...dates.map(x=>new Option(x,x)));
+   }
+   for(const opt of Array.from(scope.options).slice(3,5))opt.disabled=!dates.some(x=>input?.kinds?.[x]?.toLowerCase()===opt.value.toLowerCase());
+   if(!p||!r||!m||!r.levels||held){
+     if(!history.length||held){seek.disabled=true;eventsMenu.disabled=true;}
+     revision++;requested='';
+     cells[2]!.value.style.color='';card(0,'Waiting','Paper checks blocked');card(1,'—','No matching future');card(2,'—','No valid chain');
+     card(3,'—','Awaiting signed GEX');card(4,'Unavailable',depthSeek()?'Depth only':'Waiting for data');return;
+   }
+   const range=cut===undefined?m.range:p.range;
+   card(0,range?.context?.state??(range?'Range set':'Unconfirmed'),cut===undefined?evidence?.checks.state??'BLOCKED':'Historical review');
+   card(1,fmt(input?input.future:r.price),input?'Basis '+sign(input.basis):'Fitted future · '+r.future);
+   card(4,r.audit.length+' legs · '+r.expiry,fmt(100*r.coverage)+'% OI · '+time(r.received)+' IST');
+   const group=scope.value,chosen=group==='Chart expiry'?[r.expiry]:group==='All expiries'?dates:group==='Nearest expiry'?dates.slice(0,1):
+     group==='Select expiries'?Array.from(custom.selectedOptions,o=>o.value):dates.filter(x=>input?.kinds?.[x]?.toLowerCase()===group.toLowerCase());
+   const key=[m.scope,p.at,chosen.join(),volume,unsigned,group].join('|');
+   if(requested===key)return;
+   requested=key;const token=++revision;
+   const show=(v:number,z:number|null,n:number,hint:string)=>{
+     card(2,fmt(v),hint);cells[2]!.value.style.color=v<0?'#d12a75':'#078979';
+     card(3,fmt(z),n+' crossings · '+(z===null?'—':sign(z-p.price))+' · signed');
+   };
+   if(!volume&&group==='Chart expiry'){
+     show(unsigned?p.gross:p.net,p.flip,p.roots.length,(unsigned?'Unsigned':r.levels.regime)+' · '+r.levels.units);return;
+   }
+   const empty=(why:string)=>{cells[2]!.value.style.color='';card(2,'—',why);card(3,'—',why);};
+   if(!input||!chosen.length){empty('Select eligible dates');return;}
+   empty('Calculating…');
+   projection??=new Worker(new URL('./gex-selection.worker.ts',import.meta.url),{type:'module'});
+   projection.onmessage=({data})=>{
+     if(data.token!==revision||token!==revision)return;
+     const result=data.results?.[0]?.levels;
+     if(!result){empty('Projection unavailable');return;}
+     show(unsigned?result.gross:result.net,result.nearestZeroGamma,result.flips.length,
+       (volume?'Volume proxy':'OI')+' · '+chosen.length+' exp · summary only');
+   };
+   projection.onerror=()=>{if(token===revision)empty('Projection unavailable');};
+   projection.postMessage({token,dates:chosen,plus:volume,source:[{key,levels:input.levels,options:input.options,volume:volume?input.volume:null}]});
+ }
  function position(){
    const main=app.querySelector('main'),left=main?.querySelector('.pane.cvd');
    if(main&&rail.parentElement!==main)main.append(rail);
@@ -139,6 +302,8 @@ export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,c
    rail.style.display=active&&!rail.hidden?'':'none';
    lower.hidden=!active||!expanded;tape.hidden=!active||!showBook;
    write(hide,rail.hidden?'Guide +':'Guide −');write(bookToggle,showBook?'Book −':'Book +');
+   top.hidden=!active;for(const t of toggles)t.hidden=!active;
+   if(!active){stopPlay();moments.hidePopover();}
    app.classList.toggle('one-mode',active);
    document.body.classList.toggle('one-active',active);
    lastPaint='';redraw();
@@ -281,7 +446,7 @@ export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,c
    fileReview=match;
    locked=at;hoverTime=undefined;anchor=undefined;clearScenario();choose(at);render(true);
  }
- seek.oninput=()=>pin(history[seek.valueAsNumber]?.at);
+ seek.oninput=()=>{stopPlay();pin(history[seek.valueAsNumber]?.at);};
  function hover(at?:number){
    if(!active||!model||locked!==undefined)return;
    cancelAnimationFrame(pointer);
@@ -359,6 +524,7 @@ export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,c
    const p=m&&!held?atCursor(history,at):undefined,d=depthAt(cut??Date.now());
    strip.classList.toggle('one-review',cut!==undefined);
    renderPanels();
+   summaryRows(p,d,at,cut);
    if(!force&&p===lastPoint&&d===lastDepth&&!m?.linked)return;
    lastPoint=p;lastDepth=d;serial++;
    latest.ariaPressed=String(cut===undefined);
@@ -458,7 +624,8 @@ export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,c
    const changed=key!==lastIdentity||m?.row.at!==model?.row.at||m?.history.length!==history.length||m?.past!==model?.past&&!!m?.past.length||held!==frozen;
    if(fileReview&&(choice!==lastChoice||frozen||!m?.history.some(p=>p.at===locked&&p.source)||
      (!m.selected&&m.profile.atm!==fileReview.file.strike))){fileReview=undefined;locked=undefined;choose();}
-   if(key!==lastIdentity||frozen&&!held){locked=hoverTime=undefined;lastAlert=0;live.textContent='';choose();}
+   if(key!==lastIdentity||frozen&&!held){
+     stopPlay();clearChainMarks();scope.selectedIndex=0;custom.hidden=true;volume=false;locked=hoverTime=undefined;lastAlert=0;live.textContent='';choose();}
    if(choice!==lastChoice||frozen&&!held){anchor=undefined;clearScenario();}
    const force=changed||choice!==lastChoice||priorState!==g?.checks.state||priorReceipt!==q?.CE?.received;
    lastIdentity=key;lastChoice=choice;held=frozen;model=m;
@@ -471,14 +638,14 @@ export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,c
        const names=namesByTime.get(e.at)??[];
        names.push(e.name);namesByTime.set(e.at,names);
      }
-     jumps.replaceChildren();
+     jumps.replaceChildren();eventsMenu.disabled=!history.length||held;
      seek.max=String(Math.max(0,history.length-1));seek.disabled=held||history.length<2;
      for(const [i,p] of history.entries()){
        if(!p.source)continue;
        const names=namesByTime.get(p.at)??[];
        if(p.range&&!history[i-1]?.range)names.push('OR fixed');
        if(i===0||names.length||i===history.length-1||history.length<6){
-         const b=button(jumps,time(p.at)+'  '+(names.join(' · ')||(i?'Snapshot':'First sample')),()=>pin(p.at));
+         const b=button(jumps,time(p.at)+'  '+(names.join(' · ')||(i?'Snapshot':'First sample')),()=>{stopPlay();pin(p.at);moments.hidePopover();});
          b.disabled=held;b.title='Review '+time(p.at)+' IST · '+fmt(p.price)+' · net '+fmt(p.net);
        }
      }
@@ -562,8 +729,14 @@ export function oneDesk(strip:HTMLElement,second:HTMLElement,tools:HTMLElement,c
  }
  return {reviewFlow,reviewingFile:()=>!!fileReview,update,hover,capture,depthAt,bars,paint,trial:()=>project&&!held?result:undefined,
    leg(value:typeof side){side=value;renderPanels();},
-   selection(label:string){write(instrument,label);},
+   selection(label:string){
+     if(label!==instrument.textContent){stopPlay();saved.replaceChildren();saved.hidden=true;}
+     write(instrument,label);
+   },
    layout(on:boolean,show:boolean){active=on;expanded=show;position();},
-   reset(){sourceIssue='';quotes=evidence=undefined;fileReview=undefined;trailData=pressureTrail();books=[];model=undefined;history=[];locked=hoverTime=anchor=undefined;lastIdentity='';lastChoice='';clearScenario();choose();lastPaint='';render(true);},
-   destroy(){wide.removeEventListener('change',position);clearTimeout(delay);cancelAnimationFrame(pointer);worker?.terminate();tape.remove();rail.remove();premium.remove();document.body.classList.remove('one-active','one-detail');app.classList.remove('one-mode');app.querySelector('main')?.classList.remove('one-open','one-premium-open');}};
+   reset(){stopPlay();clearChainMarks();volume=false;scope.selectedIndex=0;custom.hidden=true;sourceIssue='';quotes=evidence=undefined;fileReview=undefined;trailData=pressureTrail();books=[];model=undefined;history=[];locked=hoverTime=anchor=undefined;lastIdentity='';lastChoice='';clearScenario();choose();lastPaint='';render(true);},
+   destroy(){
+     for(const type of ['mouseover','focusin'])document.removeEventListener(type,hint);
+     for(const type of ['mouseout','focusout','pointerdown','keydown'])document.removeEventListener(type,unhint);
+     moments.remove();tip.remove();window.removeEventListener('one-depth-clock',onDepth);stopPlay();projection?.terminate();top.remove();for(const t of toggles)t.remove();wide.removeEventListener('change',position);clearTimeout(delay);cancelAnimationFrame(pointer);worker?.terminate();tape.remove();rail.remove();premium.remove();document.body.classList.remove('one-active','one-detail');app.classList.remove('one-mode');app.querySelector('main')?.classList.remove('one-open','one-premium-open');}};
 }

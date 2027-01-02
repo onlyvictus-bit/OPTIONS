@@ -43,6 +43,9 @@ type Good=Report&Snapshot;
 const reading=(r:Report)=>r.levels?{...r.levels,high:r.metrics.orbHigh,low:r.metrics.orbLow}:null;
 const views=[['combined','One chart'],['map','Map'],['profiles','Profiles'],['session','Session heat'],['pane','Price pane'],['board','Expiry board'],['paper','Paper plan'],['audit','Audit'],['strikes','Strikes'],['momentum','Momentum'],['sync','Depth sync'],['study','ORB study'],['journal','Journal']] as const;
 type Page=typeof views[number][0];
+// One Chart already offers these studies in Layers → Chart views. Replay needs its own tabs.
+const chartMenuOnly=new Set(['Map','Profiles','Session heat','Price pane']);
+const chartTab=(study:string)=>!study||chartMenuOnly.has(study)?'One chart':study;
 export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null,startLive=false){
  const existing=document.getElementById('gex-dock');if(existing){existing.scrollTop=0;if(startLive)existing.querySelector<HTMLButtonElement>('[data-orb-live]')?.click();return;}
  const app=document.getElementById('app')!,saved=app.style.height,root=el('section');
@@ -144,7 +147,7 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null,startLive=
    const buttons=content.querySelectorAll<HTMLButtonElement>('nav[aria-label="Chart and replay views"] button');
    buttons.forEach(button=>{
      if(button.textContent==='One chart'||liveViews.some(x=>x===button.textContent)){
-       const active=button.textContent===(name||'One chart');
+       const active=button.textContent===chartTab(name);
        button.ariaPressed=String(active);
      }
    });
@@ -154,13 +157,14 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null,startLive=
    requestedStudy=study;
    showOrb=orb;page=next;focusOrb=false;playing=false;root.scrollTop=0;render();
  }
- function tabs(){
+ function tabs(oneChart=false){
    const bar=el('nav');bar.ariaLabel='Chart and replay views';
    for(const [id,title] of views){
+     if(oneChart&&chartMenuOnly.has(title))continue;
      const inChart=orbDesk&&showOrb&&liveViews.some(name=>name===title);
      bar.append(btn(title,()=>inChart?navigate('combined',true,title):navigate(id,orbDesk&&id==='combined'),
-       inChart?requestedStudy===title:page===id&&(id!=='combined'||!orbDesk||showOrb&&!requestedStudy)));
-     if(orbDesk&&id==='combined')bar.append(btn('Replay chart',()=>navigate('combined'),!showOrb&&page==='combined'));
+       oneChart?chartTab(requestedStudy)===title:page===id&&(id!=='combined'||!orbDesk||showOrb&&!requestedStudy)));
+     if(orbDesk&&!oneChart&&id==='combined')bar.append(btn('Replay chart',()=>navigate('combined'),!showOrb&&page==='combined'));
    }
    return bar;
  }
@@ -560,7 +564,7 @@ export function openCockpit(nav:HTMLElement,cursor:()=>GexCursor|null,startLive=
      // Never attach replay prices, options, paper gates or a clock to the ORB frame.
      playing=false;delete root.dataset.time;root.dataset.state='research';
      header.querySelector('strong')!.textContent='ONE CHART  /  ORB 18108';
-     const bar=tabs(),desk=el('div','','desk orb-desk'),main=el('div','','centre');
+     const bar=tabs(true),desk=el('div','','desk orb-desk'),main=el('div','','centre');
      desk.style.display='block';desk.append(main);content.append(bar,desk);
      desk.style.setProperty('--orb-height',Math.max(340,root.clientHeight-desk.offsetTop-18)+'px');
      displayOrb(main);positionOrb();return;

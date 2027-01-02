@@ -180,6 +180,126 @@ def archive_csv(root, day, source, *, tick_unit='paise'):
     return master.revision
 
 
+def archive_cash(root, day, source, *, tick_unit, index_tick_unit):
+    """Build a dated cash/FO subset. No calendar, OI unit or live permission is inferred."""
+    day = _date(day)
+    root = Path(root)
+    if index_tick_unit not in ('INR','paise') or tick_unit not in ('INR','paise'):
+        raise ValueError('Specify both tick units')
+    raw = Path(source).read_bytes()
+    reader = csv.DictReader(io.TextIOWrapper(io.BytesIO(raw), encoding='utf-8-sig', newline=''), strict=True)
+    columns = [c.strip().upper() for c in reader.fieldnames or []]
+    needed = REQUIRED | {'UNDERLYING_SYMBOL','UNDERLYING_SECURITY_ID','EXPIRY_FLAG','OPTION_TYPE','STRIKE_PRICE'}
+    if not needed.issubset(columns) or len(set(columns)) != len(columns):
+        raise ValueError('Incomplete or duplicate Dhan master columns')
+    reader.fieldnames = columns
+    groups, spots, markets, excluded = {}, {}, {}, {}
+    for row in reader:
+        if None in row or None in row.values():
+            raise ValueError(f'Ragged row {reader.line_num}')
+        ex,seg,kind,symbol = (row[k].strip().upper() for k in
+                               ('EXCH_ID','SEGMENT','INSTRUMENT','UNDERLYING_SYMBOL'))
+        if ex not in ('NSE','BSE') or not symbol:
+            continue
+        if (seg,kind) in (('E','EQUITY'),('I','INDEX')):
+            spots.setdefault((ex,seg,symbol),[]).append(row)
+        elif seg=='D' and kind in ('FUTSTK','OPTSTK','FUTIDX','OPTIDX'):
+            if _date(row['SM_EXPIRY_DATE']) >= day:
+                groups.setdefault((ex,symbol),[]).append(row)
+    with TemporaryDirectory() as temp:
+        subset = Path(temp)/'cash.csv'
+        with subset.open('w', encoding='utf8', newline='') as f:
+            writer = csv.DictWriter(f,columns)
+            writer.writeheader()
+            for (ex,symbol),rows in sorted(groups.items()):
+                key = ex+'_FNO:'+symbol
+                families = {r['INSTRUMENT'][3:] for r in rows}
+                parents = {_sid(r['UNDERLYING_SECURITY_ID']) for r in rows}
+                idx = families=={'IDX'}
+                candidates = spots.get((ex,'I' if idx else 'E',symbol),[])
+                # Index derivative parent IDs are exchange codes, not Dhan IDX_I feed IDs.
+                if not idx:
+                    candidates = [r for r in candidates if _sid(r['SECURITY_ID']) in parents]
+                if len(families)!=1 or len(parents)!=1 or len(candidates)!=1:
+                    excluded[key]='Ambiguous or missing parent / spot binding'
+                    continue
+                spot = candidates[0]
+                unit = index_tick_unit if idx else tick_unit
+                tick = _positive(spot['TICK_SIZE']) / (100 if unit=='paise' else 1)
+                futures, pairs, flags, expiries, gaps = {}, {}, {}, {}, []
+                for r in rows:
+                    date_key = r['SM_EXPIRY_DATE']
+                    if r['INSTRUMENT'].startswith('FUT'):
+                        if date_key in futures:
+                            raise ValueError('Ambiguous future '+key)
+                        futures[date_key] = _sid(r['SECURITY_ID'])
+                    else:
+                        strike = _positive(r['STRIKE_PRICE'])
+                        pairs.setdefault(date_key,{}).setdefault(strike,[]).append(r['OPTION_TYPE'])
+                        flags.setdefault(date_key,set()).add(r['EXPIRY_FLAG'])
+                for date_key, strikes in sorted(pairs.items()):
+                    if any(sorted(sides)!=['CE','PE'] for sides in strikes.values()):
+                        gaps.append(date_key)
+                    else:
+                        expiries[date_key] = dict(legs=len(strikes)*2, flags=sorted(flags[date_key]))
+                if not futures or not expiries:
+                    excluded[key]='No future or no complete option expiry'
+                    continue
+                spot_id = ('IDX_I' if idx else ex+'_EQ')+':'+_sid(spot['SECURITY_ID'])
+                markets[key] = dict(spotKey=spot_id,spotTick=float(tick),futures=futures,expiries=expiries,
+                                    incomplete=gaps,parentId=next(iter(parents)))
+                if not idx:
+                    writer.writerow(spot)
+                writer.writerows(r for r in rows if r['INSTRUMENT'].startswith('FUT') or r['SM_EXPIRY_DATE'] in expiries)
+        revision = archive_csv(root,day.isoformat(),subset,tick_unit=tick_unit)
+    catalog = dict(schema='cash-catalog-v1',day=day.isoformat(),master=revision,
+                   sourceSHA256=hashlib.sha256(raw).hexdigest(),tickUnit=tick_unit,indexTickUnit=index_tick_unit,
+                   markets=markets,excluded=excluded)
+    file = root/day.isoformat()/'cash.json'
+    payload = json.dumps(catalog,sort_keys=True,separators=(',',':')).encode()
+    if file.exists():
+        if file.read_bytes()!=payload:
+            raise ValueError('Cash catalog revision conflict')
+    else:
+        with file.open('xb') as f:
+            f.write(payload)
+    return catalog
+
+
+def cash_binding(root, policy, pin):
+    """Join an approved session window to the exact day, market and dated expiries."""
+    day = _date(policy['day']).isoformat()
+    path = Path(root)/day/'cash.json'
+    if path.is_symlink() or path.stat().st_size > 16*1024*1024:
+        raise ValueError('Invalid cash catalog')
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=pin:
+        raise ValueError('Cash catalog hash mismatch')
+    data = json.loads(raw)
+    if data['schema']!='cash-catalog-v1' or data['day']!=day:
+        raise ValueError('Cash catalog date mismatch')
+    item = data['markets'][policy['segment']+':'+policy['underlying']]
+    def expiry(ns):
+        if not isinstance(ns,str) or not re.fullmatch('[1-9][0-9]{18}',ns):
+            raise ValueError('Invalid settlement clock')
+        return datetime.fromtimestamp(int(ns)//10**9,IST).date().isoformat()
+    derived = dict(master=data['master'],spotKey=item['spotKey'],spotTick=item['spotTick'],
+                   futureId=item['futures'][expiry(policy['futureEnd'])],expiryKinds={})
+    if item['spotKey'].startswith('IDX_I:'):
+        derived['indexSource']='Dhan detailed CSV SHA256 '+data['sourceSHA256']
+    for date_key,stamp in policy['settlement'].items():
+        if expiry(stamp)!=date_key or date_key not in item['expiries']:
+            raise ValueError('Unlisted, incomplete or mismatched expiry')
+        flags = item['expiries'][date_key]['flags']
+        if flags in (['W'],['M']):
+            derived['expiryKinds'][date_key]='weekly' if flags==['W'] else 'monthly'
+    if any(k in policy and policy[k]!=v for k,v in derived.items()):
+        raise ValueError('Conflicting cash binding')
+    if policy.get('oiUnit') not in ('units','contracts') or not str(policy.get('unitSource') or '').strip():
+        raise ValueError('Evidence for provider OI units required')
+    return derived
+
+
 def load_master(root, day, revision=None):
     day = _date(day)
     folder = Path(root)/day.isoformat()
@@ -243,10 +363,18 @@ if __name__=='__main__':
     p.add_argument('root',type=Path)
     p.add_argument('day')
     p.add_argument('--source',type=Path)
+    p.add_argument('--cash-catalog',action='store_true',help='Scope the detailed public CSV to matched NSE/BSE cash and derivatives')
+    p.add_argument('--index-tick-unit',choices=['paise','INR'])
     p.add_argument('--tick-unit',choices=['paise','INR'],default='paise')
     p.add_argument('--lookup',nargs=2,metavar=('SEGMENT','ID'))
     args=p.parse_args()
-    if args.source:
+    if args.cash_catalog:
+        if not args.source or not args.index_tick_unit:
+            p.error('Cash catalog needs a dated source and explicit index tick unit')
+        c=archive_cash(args.root,args.day,args.source,tick_unit=args.tick_unit,index_tick_unit=args.index_tick_unit)
+        print('Cash markets',len(c['markets']),'excluded',len(c['excluded']),'catalog SHA256',
+              hashlib.sha256((args.root/args.day/'cash.json').read_bytes()).hexdigest())
+    elif args.source:
         print(archive_csv(args.root,args.day,args.source,tick_unit=args.tick_unit))
     registry=load_master(args.root,args.day)
     print(registry.revision,len(registry.instruments),registry.out_of_scope)

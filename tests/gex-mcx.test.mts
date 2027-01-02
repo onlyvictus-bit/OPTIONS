@@ -494,7 +494,36 @@ test('Indian option bursts require venue-side contiguous paired tape and a compl
  }
 });
 
-import {depthFailureText} from '../src/app/gex-native.ts';
+import {depthFailureText,expiryWait,expiryWatch} from '../src/app/gex-native.ts';
+
+test('expiry board distinguishes a stalled publisher from pending sync without borrowing another selection',()=>{
+ const stock={symbol:'SBIN',exchange_segment:'NSE_EQ',security_id:'3045'};
+ const health={selected:'SBIN',segment:'NSE_EQ',fresh:false,cash_publisher:'unconfigured',recorded_depth:true};
+ const result=expiryWait('Waiting for next book',stock,health);
+ assert.match(result.label,/SBIN.*NSE_EQ.*3045/);
+ assert.match(result.book,/stale/i);
+ assert.match(result.chain,/not configured/i);
+ assert.match(result.next,/publisher/i);
+ for(const wrong of [{...health,selected:'OTHER'},{...health,segment:'BSE_EQ'},null,[]]){
+   const alt=expiryWait('Waiting for next book',stock,wrong);
+   assert.doesNotMatch(alt.chain,/not configured/i);
+   assert.doesNotMatch(alt.book,/stale/i);
+ }
+ const option={symbol:'SILVER',exchange_segment:'MCX_COMM',security_id:'84',strike:150000,side:'CE',expiry:'2027-01-04'};
+ const mcx=expiryWait('Waiting for next book',option,{...health,selected:'SILVER',segment:'MCX_COMM'});
+ assert.doesNotMatch(mcx.chain,/not configured/i);
+ assert.match(mcx.label,/2027-01-04.*150,000.*CE/);
+ assert.match(expiryWait('Waiting for next book',stock).next,/bid and ask/i);
+});
+
+test('expiry board treats failed breaks as risk, excludes gaps and never calls a trap proof of intent',()=>{
+ assert.match(expiryWatch('Failed breakout',true,false,false),/failed|rejected/i);
+ assert.match(expiryWatch('Rejected excursion',true,false,false),/failed|rejected/i);
+ assert.match(expiryWatch('Gap',false,true,true),/gap/i);
+ assert.match(expiryWatch('Two closes above',false,false,true),/inside/i);
+ assert.match(expiryWatch('Two closes below',false,true,false),/room/i);
+ assert.match(expiryWatch('Two closes below',false,true,true),/flow/i);
+});
 test('depth refusals distinguish generation, link, malformed batch and untrusted relay text',()=>{
  assert.match(depthFailureText(409,'Commodity session changed'),/session/i);
  assert.match(depthFailureText(409,'Contract mapping changed'),/link/i);

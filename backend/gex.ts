@@ -171,6 +171,20 @@ function exposure(l:Leg,s:number,logS:number) {
   requireValid(Number.isFinite(amount),'model range');
   return l.right==='CE'?amount:-amount;
 }
+// Equal CE/PE gamma terms cancel at every sweep node. Remove only exact
+// opposites before summation, so security-ID order cannot invent sign flips.
+// Keep both original legs for gross exposure, walls, skew and max pain.
+function netLegs(legs:Leg[]) {
+  const unmatched=new Map<string,number[]>(),cancelled=new Set<number>();
+  for(const [i,l] of legs.entries()){
+    const k=[l.expiry,l.strike,l.units,l.iv,l.time,l.v,l.carry,l.weight].join('|');
+    const group=unmatched.get(k);
+    if(!group?.length)unmatched.set(k,[i]);
+    else if(legs[group[0]].right===l.right)group.push(i);
+    else {cancelled.add(group.pop()!);cancelled.add(i);}
+  }
+  return cancelled.size?legs.filter((_,i)=>!cancelled.has(i)):legs;
+}
 function total(legs:Leg[],s:number,model:Model) {
   const logS=Math.log(s);
   let sum=0, correction=0;
@@ -206,7 +220,7 @@ function profile(legs:Leg[],s:number,model:Model) {
     rows.set(l.strike,row);
   }
   const strikes=[...rows.values()].sort((a,b)=>a.strike-b.strike);
-  const net=total(legs,s,model);
+  const net=total(netLegs(legs),s,model);
   requireValid(Number.isFinite(gross)&&Number.isFinite(net),'aggregate overflow');
   return {net,gross,callWall:wall(strikes,'CE',s),putWall:wall(strikes,'PE',s),strikes};
 }
@@ -305,6 +319,7 @@ function skew25d(legs:Leg[],s:number,model:Model) {
   return put===null||call===null?null:put-call;
 }
 function flipDiagnostics(legs:Leg[],roots:number[],tolerance:number,model:Model) {
+  if(roots.length)legs=netLegs(legs);
   return roots.map(root=>{
     const step=Math.max(tolerance,root*1e-8),left=total(legs,root-step,model),right=total(legs,root+step,model);
     requireValid(left*right<0||Math.sign(left)*Math.sign(right)===-1,'unresolved zero-gamma crossing');
@@ -327,6 +342,8 @@ function summarize(c:Pick<Chain,'id'|'asOf'|'underlying'|'segment'|'master'|'cal
     groups.set(leg.expiry,g);
   }
   function stableRoots(series:Leg[]){
+    series=netLegs(series);
+    if(!series.length)return [];
     const shared=new Map<number,number>();
     let previous=sweep(series,s,band,tolerance,1,model,shared);
     for(const resolution of [2,4,8]){
@@ -427,7 +444,7 @@ export function repriceSelection(base:ReturnType<typeof calculateGex>,options:Ex
 }
 /** Reuse the validated, compensated frozen-IV sweep for the visual curve. */
 export function exposureCurve(base:ReturnType<typeof calculateGex>,options:ExposureOption[],volume:Record<string,string>|null,spots:number[]){
-  const legs=selectedLegs(base,options,base.expiries.map(e=>e.expiry),volume);
+  const legs=netLegs(selectedLegs(base,options,base.expiries.map(e=>e.expiry),volume));
   return spots.map(spot=>({spot,net_gex:total(legs,positive(spot),base.modelInputs)}));
 }
 
@@ -480,6 +497,7 @@ export function summarizeFuture(symbol:string,source:string,at:number,forward:nu
  });
  const result=summarize({id:source,asOf,segment:'MCX_COMM',underlying:symbol,calendar:'scenario',master:source,
     modelInputs:{...model,asOf,source:'archive scenario'}},legs,positive(forward),model,.10,.0001,[]);
- const curve=Array.from({length:201},(_,i)=>{const spot=forward*(1+(i-100)/1000);return {spot,net_gex:total(legs,spot,model)};});
+ const signed=netLegs(legs);
+ const curve=Array.from({length:201},(_,i)=>{const spot=forward*(1+(i-100)/1000);return {spot,net_gex:total(signed,spot,model)};});
  return {...result,curve,model:futureModelName};
 }
