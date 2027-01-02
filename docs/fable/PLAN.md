@@ -1,5 +1,44 @@
 # OPTIONS integration plan
 
+## 2027-01-02 | Documentation checkpoint
+
+[Start](../../../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/START-HERE.md) · [Files](../../FILEINDEX.md) · [Gaps](../../FINISHED-AND-REMAINING.md) · [Recovery](../../GEX-OFFLINE.md) · [ORB](../../../../../../2026-12-13/continue-my-existing-trade-vision-project/work/trade-vision-integration/docs/fable/CONTEXT.md) · [Trace](../../../../../../2026-12-27/re/outputs/GEX-Requirement-Trace.csv) · [Receipts](../../../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Project-audit.zip)
+
+**Scope** OPTIONS main 6638834 and separate Trade Vision main ccad834a with local changes. Current means last checked source. Runtime claims carry their own date.
+
+~~~text
+Trade Vision selection → passive chart reader → 18108 → One Chart iframe in 63863
+Independent provider, when authorized
+  dated master + verified market window + units → resolveRelated
+  /p0f/market + /p0f/optionchain → DatedRelay → ChartPublisher
+  approved cash publication → current.gex → read_cash → native chart
+  independent commodity publication → current.mcx → OptionHub
+63863 synthetic replay → offline studies only
+~~~
+
+| ID | Decision | Reason | Acceptance still due |
+|---|---|---|---|
+| A1 | One owner per selection. Bind venue, ID, expiry, side, tick, lot, epoch and time. | Same symbol can trade on two venues. | Real changes across spot, futures and options without stale carryover. |
+| A2 | Reuse ORB parsing with a separate publisher. | Existing selection switch calls feed.stop and feed.start. | Prove dedicated capacity and isolation first. |
+| A3 | Keep the original chart and separate research replay. | SYNTHX cannot validate SBIN or GOLD. | Fresh matching views over a full session. |
+| A4 | Keep candidate, published assets and Git revision separate. | Source and deployed bytes differ. | Match manifest, rendered values and provenance per release. |
+| A5 | Preserve historical files. Add one index and versioned receipts. | A rewrite loses original claims. A list alone loses evidence. | Recheck changed hashes, dependency paths and gaps. |
+
+| Milestone | Evidence | Result |
+|---|---|---|
+| M1 | d8ee6e9 → bb6835d → 6638834 | Local Git history. Final tree 9afffcb0a78550ab1f2f76ca679a090cdbe5f420. |
+| M2 | Toolbar + Expiry board | Historical static release. Replay keeps its own tabs. |
+| M3 | Cash catalog + offset cancellation | Offline evidence. Activation blocked. |
+| M4 | Documentation recovery | Trace sources compared line by line. Structural receipts and individual function states in audit ZIP. |
+| M5 | Next validation | Review provider boundaries first. Separate approval for any live, publishing or process action. |
+
+Rollback reference only. Compare source to parent bb6835d. Preserve dirty trees and untracked files. Never reset automatically. A Git rollback cannot restore a running host. See Recovery for the separate asset backup.
+
+---
+
+Earlier entries below retain their original dates and evidence limits. Use the checkpoint above for current status.
+
+
 ## P0 offline recheck · 30 December 2026 IST · partial
 
 Base d8ee6e9 matched public main. Both static entries remained index-FNDTHvqo.js. Fresh index-CAzQ1His.js matched all 78 files of the isolated candidate. No runtime change. See the local P0-offline-evidence.zip in the 2026-12-30 continuation outputs.
@@ -784,3 +823,22 @@ Cash publisher milestone. Reuse the ORB provider, dated master and linked-sessio
 ## OPTIONS main publication | 2027-01-02
 
 Approved scope covers the pending One Chart, expiry guidance and cash catalog source, tests, release note and project documentation. Pre-push checks passed across four TypeScript projects, 179 Node tests, ten provider tests and the offline chart host suite. Keep broker sessions, runtime data and the separate Trade Vision checkout outside this publication. Verify the pushed revision against GitHub main. The live cash publisher still needs independent activation.
+
+
+## Source audit · pass 2
+
+[Current checkpoint](../../../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/START-HERE.md). 18/18 priority files reviewed cumulatively. 11,091 new lines. 0 priority lines pending. Resume outside priority at OPTIONS backend/gex-session.ts 1-196, then 215-330. Lines 197-214 checked for volume only. Static evidence only.
+
+
+## Main file index
+
+[Review evidence](../../../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Main-source-index.zip). Pass 3. Main queue 2,473 paths, 2,468 distinct input hashes. 39 files completed by source review. 2,434 still need semantic review. Next O/src/app/gex-markers.ts 1-164. Static evidence only.
+
+
+## Source review 4
+
+[File index](../../../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Source-review-4.zip). Pass 4. Verified 26,887 input paths and 10,125 distinct SHA-256 values. 27 additional main files reviewed. 2,407 main files remain. Resume O/src/app/gex-heat.ts 1–284. Static evidence only.
+
+## Main source review 5
+
+[Main review 5](../../../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Main-review-5.zip). Static index for 2,407 pending paths, 2,402 distinct SHA-256 values. 25 full reads added. 118/2,500 main files complete. 2,382 remain. Resume O/src/app/gex-desk.css 1-224 via queue.csv Remaining. See audit.md for limits and test gaps. No runtime or removal clearance.

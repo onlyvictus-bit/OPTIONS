@@ -1,5 +1,12 @@
 # LiquidityMapperFast agent instructions
 
+## Permanent documentation rule
+
+After each approved change, update affected plan, file index, status, recovery notes, requirement rows and verification evidence in the same milestone. Preserve prior claims with dates. Record Git revision, dirty paths, SHA-256, line ranges, exact symbol, dependencies and remaining checks. Recheck changed sources and dependants. Invalidate stale receipts. Report offline, deployed and live independently. Record first unread range. Keep old evidence immutable. Never infer consent for live actions, installs, commits or publication from a documentation task.
+
+[Local continuation](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/START-HERE.md) · [Repository plan](docs/fable/PLAN.md)
+
+
 ## Language and checking
 
 All authored application code, scripts, examples and tests are strict TypeScript: `.ts`/`.tsx` (browser, shared) and `.mts` (Node ESM). Keep all four compiler projects strict (`tsconfig.json` browser+shared, `tsconfig.node.json` server, `tsconfig.tools.json` scripts, examples and tests, `tsconfig.lib.json` standalone library barrels); do not enable `allowJs`/`checkJs`, add blanket `ts-nocheck` or broad `any` casts. Type annotations do not validate exchange frames, HTTP bodies or storage: validate at those boundaries at runtime.

@@ -1,5 +1,35 @@
 # OPTIONS file index
 
+## 2027-01-02 | Documentation checkpoint
+
+[Start](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/START-HERE.md) · [Architecture](docs/fable/PLAN.md) · [Gaps](FINISHED-AND-REMAINING.md) · [Recovery](GEX-OFFLINE.md) · [ORB](../../../../2026-12-13/continue-my-existing-trade-vision-project/work/trade-vision-integration/docs/fable/CONTEXT.md) · [Trace](../../../../2026-12-27/re/outputs/GEX-Requirement-Trace.csv) · [Receipts](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Project-audit.zip)
+
+**Index key** O = this root. T = Trade Vision integration root. Paths in the audit files start at Documents/Codex. Join on path and digest. The older generated table below is a historical snapshot.
+
+| Area | File and line | Input → output | Main constraint |
+|---|---|---|---|
+| Contract | O backend/phase1_master.py 183, 269, 328 | dated CSV → cash catalog → policy binding | No implied open session or OI scale. |
+| Provider | O backend/gex_provider.py 168, 228–255, 357, 414 | approved transport → validated options and Full messages | MCX commodity_chain, NSE options, BSE/index common rows. |
+| Selection | O backend/gex-dhan.ts 404, 437, 559, 582, 622 | catalog + selection → dated publisher | Unique match. LastTradeWindow holds updates only. |
+| Handoff | O scripts/gex-follow.mts 21, 42 and gex-session.mts 20, 157 | binding + policy → atomic current.gex | Revoke on invalid selection. |
+| Reader | O backend/orb20.py 652, 750, 777, 1241, 1290 | books + publication → chart | Identity, TTL, epoch, revision and policy. |
+| Pricing | O backend/gex.ts 74, 93, 169, 177, 335, 441, 490 | inputs → Greeks, signed and gross curves | Match model to underlying. |
+| Market evidence | O backend/gex-mcx.ts 181, 266, 348, 376, 419 | prints, ladders, final OI → checks | Independent sources. Estimates stay labelled. |
+| Costs | O backend/gex-paper.ts 42, 104 | dated tariff + ladder → estimate or comparison | Contract notes pending. |
+| Factors | O backend/gex-study.ts 31, 90 | matched frames → 5-factor score | Model score, no calibrated probability. |
+| Chart | O src/app/gex-native.ts 27, 262, 308, 337, 1652, 1681, 1794, 1848 | book + chain → overlays, gates, expiry guide | Quote-only limits apply. |
+| Desk | O src/app/gex-desk.ts 473 and gex-cockpit-model.ts 35, 432 | pressure, depth, gates → display | Replay evidence separate. |
+| Research | O src/app/gex-one.ts 42–83, 129, 172 | samples → levels, clock and history | Restored rows cannot confirm live crossings. |
+| ORB | T apps/api/app/dhan_data.py 120, 525, 563, 774 | calendar, option rows → research data | TV calendar and lot assumption differ. |
+| Tape | T apps/api/app/dhan_feed.py 41 and apps/web/src/components/orb-integration/dhanFlowModel.ts 298, 323 | Full packet → estimated signed quantity | No venue aggressor field. |
+
+See functions.csv for each definition, sources.csv for dependencies and reviewed ranges, orb-handlers.csv for current line numbers. Call-name matches are review leads. A missing static caller cannot exclude callbacks, dynamic registration, CLI use or external callers.
+
+---
+
+Earlier entries below retain their original dates and evidence limits. Use the checkpoint above for current status.
+
+
 ## P0 offline recheck · 30 December 2026 IST · partial
 
 Base d8ee6e9 matched public main. Both static entries remained index-FNDTHvqo.js. Fresh index-CAzQ1His.js matched all 78 files of the isolated candidate. No runtime change. See the local P0-offline-evidence.zip in the 2026-12-30 continuation outputs.
@@ -2160,3 +2190,22 @@ src/app/gex-native.ts owns expiryWait, expiryWatch, waitingBoard, expiryGuide an
 ## Cash catalog and publisher | 2027-01-02
 
 backend/phase1_master.py builds and checks dated cash catalogs. scripts/gex-session.mts accepts cashCatalog during linked preparation. backend/gex.ts cancels exact opposite gamma terms. Regressions are in backend/test_gex_provider.py and tests/gex.test.mts. Configuration notes are in GEX-OFFLINE.md.
+
+
+## Source audit · pass 2
+
+[Current checkpoint](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/START-HERE.md). Static callers in Semantic-review.zip / callers.csv. orb20.py:794 and 1314 use background tasks for option_packet and cash_packet. See audit.md for indirect references. Static evidence only.
+
+
+## Main file index
+
+[Review evidence](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Main-source-index.zip). Pass 3. Main queue 2,473 paths, 2,468 distinct input hashes. 39 files completed by source review. 2,434 still need semantic review. Next O/src/app/gex-markers.ts 1-164. Static evidence only. modules.csv maps imports. controls.csv maps guards, calls and outputs. Check dynamic imports in gex-session.mts:161–164,179–180 and gex-dhan.ts:727–730.
+
+
+## Source review 4
+
+[File index](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Source-review-4.zip). Pass 4. Verified 26,887 input paths and 10,125 distinct SHA-256 values. 27 additional main files reviewed. 2,407 main files remain. Resume O/src/app/gex-heat.ts 1–284. Static evidence only. behavior.csv lists calls, references, control flow and effect hints. routes.csv traces five entry points. Fingerprints cover baseline input bytes only.
+
+## Main source review 5
+
+[Main review 5](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Main-review-5.zip). Static index for 2,407 pending paths, 2,402 distinct SHA-256 values. 25 full reads added. 118/2,500 main files complete. 2,382 remain. Resume O/src/app/gex-desk.css 1-224 via queue.csv Remaining. See audit.md for limits and test gaps. No runtime or removal clearance.

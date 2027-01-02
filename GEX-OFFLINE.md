@@ -1,5 +1,25 @@
 # Indian GEX | Offline foundation
 
+## 2027-01-02 | Documentation checkpoint
+
+[Start](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/START-HERE.md) · [Architecture](docs/fable/PLAN.md) · [Files](FILEINDEX.md) · [Gaps](FINISHED-AND-REMAINING.md) · [ORB](../../../../2026-12-13/continue-my-existing-trade-vision-project/work/trade-vision-integration/docs/fable/CONTEXT.md) · [Trace](../../../../2026-12-27/re/outputs/GEX-Requirement-Trace.csv) · [Receipts](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Project-audit.zip)
+
+**Read-only recovery.** These are prerequisites, not authority to run historical scripts.
+
+1. Check local Git HEAD, dirty paths and the prior source manifest. Match O and TV separately. Never load credentials for an audit.
+2. Check the dated CSV, segment, market window, tick interpretation, lot, settlement and policy pin. Rebuild for a changed date only in an approved workflow. Check verified OI units. Jan 2 catalog is historical.
+3. Verify independent publisher isolation and capacity. The protected shared service is out of scope. A separate port alone cannot prove isolation. Use no test policy on a real host.
+4. Trace the existing launcher in the continuation workspace, work/candles/release/chart-host.py lines 13–22. Startup reads GEX_PRIVATE_HANDOFF and GEX_POLICY_CATALOG together. Validate policies.json or one policy hash, private current.gex and current.mcx. Keep files outside web roots.
+5. Match fresh selection and exact expiry before trusting the board. No link → 503. No valid fresh selection → 409 after binding. Revision, epoch or deadline change → reject. A browser refresh cannot create the missing publication.
+6. For an approved release, verify both served manifests, single chart and iframe, selection clearing and replay isolation. Paper checks stay closed on stale, estimated or incomplete evidence.
+
+Historical recovery evidence. work/expiry-release/both-before.zip SHA-256 1098a19dd985ab8782b48525bcf72b3b2079968c11c5918d3cc73ab1d7cd2d65. Saved backup.log records isolated rollback 80/80 per port. Verify the target version and live ownership again before any separately approved restore. Never restore over an unknown newer build.
+
+---
+
+Earlier entries below retain their original dates and evidence limits. Use the checkpoint above for current status.
+
+
 ## P0F · MCX paired quote verification · 29 December 2026 IST · PARTIAL
 
 In One chart, Paired quotes computes a separate implied futures reference for each matched expiry. At assumed zero rates, each unlocked CE/PE spread pair bounds F between K + CE bid − PE ask and K + CE ask − PE bid. Intersect the three tightest pairs and use the midpoint of their common range. With fewer than three or an empty intersection, withhold fitted exposure. At each strike intersect the call spread with the parity-adjusted put spread. Invert the out-of-the-money premium at that midpoint using the shared Black-76 solver and require both repriced legs to stay in their spreads. The declared session close is an expiry proxy. Reported IV keeps the original chain header and provider percentages available for audit. OI exposure remains normalized. Neither view establishes exchange-time synchronization.
@@ -314,3 +334,8 @@ The offline daily importer now accepts python -B backend/phase1_master.py ROOT D
 For scripts/gex-session.mts --prepare-linked, set the top-level cashCatalog field to the reviewed SHA-256 of DAY/cash.json in the dated manifest. Keep masterRoot pointed at ROOT. The pin covers one effective day. A dated cash series still requires explicit day, underlying, segment, futureEnd, settlement map, exchange calendar, open and close, quote and OI age limits, OI unit and evidence, and the other existing session policy settings. Use approved session clocks. The loader fills master, futureId, spotKey, spotTick, indexSource for indices and recognized weekly/monthly expiryKinds. Conflicting bindings or missing dates fail closed. The manual bindings for older manifests remain supported.
 
 No live activation follows from creating a catalog. A verified private plan, genuine unit evidence, isolated entitlement, a fresh chart selection and a reviewed handover remain necessary. In a separately authorized activation, pass the private directory and the catalog pin returned by --prepare-linked to the launcher via GEX_PRIVATE_HANDOFF and GEX_POLICY_CATALOG. The latter is the policies.json pin prefixed with catalog, distinct from the cashCatalog input digest. Leave credentials outside the host. Never reuse the 2 January test sessions.
+
+
+## Source audit · pass 2
+
+[Current checkpoint](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/START-HERE.md). 20–97 validates policy and increasing clock. Per-pin ordinal continuity starts after first packet. Each file replaced separately. Follow mode blocks both outputs on exit. Plain stdin EOF can leave last packet until stale. 103–135 supplied continuous session is not exchange certification. 166–182 prepare-linked writes two exclusive files sequentially. Failure on policies.json can leave provider.json alone. 37–54 pinned ORB loader. 75–119 request 15/21, index depth zero only. 357–475 one socket owner, peer and selection checks, path cooldown, 429 contention. Generic 502 loses cause. Receipt time cannot establish exchange observation. 262–349 completed one-minute history, last eligible plan within eight days, ID recheck before replace. 532–536 requires absolute private handoff beside plan. No quota proof. Static evidence only.

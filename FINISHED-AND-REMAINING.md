@@ -1,5 +1,32 @@
 # OPTIONS — finished work and remaining tasks
 
+## 2027-01-02 | Documentation checkpoint
+
+[Start](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/START-HERE.md) · [Architecture](docs/fable/PLAN.md) · [Files](FILEINDEX.md) · [Recovery](GEX-OFFLINE.md) · [ORB](../../../../2026-12-13/continue-my-existing-trade-vision-project/work/trade-vision-integration/docs/fable/CONTEXT.md) · [Trace](../../../../2026-12-27/re/outputs/GEX-Requirement-Trace.csv) · [Receipts](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Project-audit.zip)
+
+**Decision** Live paper guidance remains blocked. No current market claim. Historical status columns retain their original scope.
+
+| ID | Evidence | Verified limit | Next proof |
+|---|---|---|---|
+| B1 | Cash-publisher-checks.zip, status.log | 12:58 IST Jan 2. NSE SBIN 134659 stale. Publisher unconfigured. | New session catalog, approved hours, unit evidence, independent capacity and fresh book. |
+| B2 | India-live-verification.md | GOLD 123500, FUT 559933, CE 579122, PE 579194. Historical 501. Earlier 502 cause unknown. | Match all three books, source times, ages, prices, quantities and real rows. |
+| B3 | TV dhan_data.py 103–130 vs O phase1_master.py 328 | TV lists 2026 only. BSE unsupported in that gate. Dynamic chart windows do not repair TV. | Approved calendar coverage in both layers. Test unknown dates closed. |
+| B4 | gex-mcx.ts 266–313, 376–412 | Depth comparison returns verified=false. OI counts need two paired days. | Independent same-event depth plus final OI and official lots across dates. No double multiplier. |
+| B5 | gex-dhan.ts 559–605 | Last updates may omit trades. Contract prints require execution IDs. | Authorized sequence, direction, gap and duplicate checks. Calibrate Flow Burst separately. |
+| B6 | gex-native.ts 1794–1815 | Flow, contract, risk, history are false in quote-only path. | Classified flow, sufficient timed depth, actual costs and held-out history. No setup override. |
+| B7 | Live-GOLD-calculations.csv | 14 rows. Max screen vs independent net error 0.005582. Fitted future and wall distances agree. | Multi-session checks. No fresh execution proof. |
+| B8 | Expiry-board-checks.zip vs Cash-publisher-checks.zip | Served DzCgArvM vs isolated i9ExErSN. | Verify release bytes and both browsers after separate approval. |
+| B9 | TV frozen ORB index | 97 original blobs intact. Nine current files differ. 36 of 72 handler locations moved. | Follow current symbols and review changes before relying on old pointers. |
+
+Numeric rules. CE positive, PE negative is a research convention. Net = sum of signed gamma × units × price² × 0.01. Gross = sum of absolute legs. Exact opposite terms cancel only in net sweeps. Report per disclosed unit. Spot uses rate and dividend. Black-76 holds forward fixed. Charm per calendar day. Momentum uses 30/25/20/15/10 percent for GEX, delta flow, squeeze, Vanna/Charm proxy and skew. Keep midpoint research separate.
+
+Do not confuse a high exposure strike with a wall or guaranteed reversal. Negative time counts valid negative intervals only. The separate ≤ −2% balance bucket is a model rule. A failed range break does not prove intent.
+
+---
+
+Earlier entries below retain their original dates and evidence limits. Use the checkpoint above for current status.
+
+
 ## P0 offline recheck · 30 December 2026 IST · partial
 
 Base d8ee6e9 matched public main. Both static entries remained index-FNDTHvqo.js. Fresh index-CAzQ1His.js matched all 78 files of the isolated candidate. No runtime change. See the local P0-offline-evidence.zip in the 2026-12-30 continuation outputs.
@@ -460,3 +487,22 @@ Both sites served 80/80 matching files. Check source, Minimize and replay return
 ## Cash catalog and publisher | 2027-01-02
 
 453 catalog bindings, 21 withheld. Isolated current.gex handoff passed NSE/BSE SBIN, NIFTY and SENSEX. Live cash publisher remains unconfigured. No authorized isolated provider, verified OI policy or fresh market-hours selection was available. The shared calculation update is staged only. See Cash-publisher-checks.zip.
+
+
+## Source audit · pass 2
+
+[Current checkpoint](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/START-HERE.md). 32 unresolved caller records. Review dynamic consumers before deletion. 49–100 official_master selects NSE EQ equities and OPTSTK plus MCX FUTCOM/OPTFUT. No BSE, NSE futures or index catalog in this loader. 159–439 daily refresh clears history. Equity resolve does not enforce expected_id internally. MCX options require exact ID and remain listed only. 440–524 history filters completed minutes, refresh bypasses cache. Max 24 entries and 90000 minutes. 618–762 lot cast via int can truncate. Raw quantities separate from OI. 789–900 generic transport wrapper retains cause. 1–5 weights 30/25/20/15/10. 32–89 requires whole lot multiples including volume. Nearest call needs same strike put for skew. Signed contracts × gamma × 100 × spot, cumulative strike crossing with spot fallback. This score proxy must stay distinct from full-chain zero gamma. Absolute delta times volume gives activity, no confirmed trade side. 161–176 OI wall ties prefer nearer then lower strike. Static evidence only.
+
+
+## Main file index
+
+[Review evidence](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Main-source-index.zip). Pass 3. Main queue 2,473 paths, 2,468 distinct input hashes. 39 files completed by source review. 2,434 still need semantic review. Next O/src/app/gex-markers.ts 1-164. Static evidence only. Cash display can omit missing Full books. MCX combined publication requires all three. Check dated evidence before attributing a rejection. See gex-provider-books.ts and gex-provider-mcx.ts.
+
+
+## Source review 4
+
+[File index](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Source-review-4.zip). Pass 4. Verified 26,887 input paths and 10,125 distinct SHA-256 values. 27 additional main files reviewed. 2,407 main files remain. Resume O/src/app/gex-heat.ts 1–284. Static evidence only. gex-markers.ts loadMarkers limits ascending history to 740 rows. Check dense restore before relying on newest markers. gex-panel.ts:120,126–127 loads openCockpit dynamically.
+
+## Main source review 5
+
+[Main review 5](../../../../2026-12-30/approved-continue-the-existing-options-gex/outputs/Main-review-5.zip). Static index for 2,407 pending paths, 2,402 distinct SHA-256 values. 25 full reads added. 118/2,500 main files complete. 2,382 remain. Resume O/src/app/gex-desk.css 1-224 via queue.csv Remaining. See audit.md for limits and test gaps. No runtime or removal clearance.
